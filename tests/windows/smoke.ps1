@@ -1,7 +1,12 @@
-# Testa o MeuDeck.exe publicado em um Windows de verdade: firewall, chaves, HTTPS, painel e janela.
-# Precisa de um terminal de administrador, porque cria a regra do firewall sem o pedido do Windows.
+# Testa o MeuDeck.exe publicado em um Windows de verdade: firewall, chaves, HTTPS, painel, Spotify,
+# troca de versão e janela. Precisa de um terminal de administrador, porque cria a regra do firewall
+# sem o pedido do Windows.
 param(
     [Parameter(Mandatory)] [string] $Exe,
+    # O mesmo app com outro número de versão, para testar a atualização.
+    [Parameter(Mandatory)] [string] $OtherVersion,
+    # Pasta com o MeuDeck.FakePlayer publicado.
+    [Parameter(Mandatory)] [string] $Players,
     [string] $Output = 'smoke'
 )
 $ErrorActionPreference = 'Stop'
@@ -10,7 +15,7 @@ Set-StrictMode -Version Latest
 $Exe = (Resolve-Path $Exe).Path
 $ruleName = 'MeuDeck (painel no celular)'
 $data = Join-Path $env:APPDATA 'MeuDeck'
-New-Item -ItemType Directory -Force $Output | Out-Null
+$Output = (New-Item -ItemType Directory -Force $Output).FullName
 
 function Assert($condition, $message) {
     if (-not $condition) { throw "FALHOU: $message" }
@@ -26,6 +31,12 @@ function Wait-Until([scriptblock] $check, $what, $seconds = 30) {
 }
 
 function Read-Log { Get-ChildItem "$data/logs/meudeck-*.log" -ErrorAction Ignore | Get-Content -Raw }
+
+# O Windows identifica o player pelo nome do .exe: uma cópia chamada Spotify.exe se passa pelo Spotify.
+function Start-FakePlayer($name) {
+    Copy-Item "$Players/MeuDeck.FakePlayer.exe" "$Players/$name.exe" -Force
+    Start-Process "$Players/$name.exe" -ArgumentList "`"$Output/$name.txt`""
+}
 
 try {
     # Duas vezes: a segunda precisa substituir a regra, não duplicar.
@@ -48,6 +59,12 @@ try {
     Start-Process $Exe -Wait
     Assert (@(Get-Process MeuDeck).Count -eq 1) 'abrir de novo não cria outra cópia'
 
+    Start-FakePlayer 'Spotify'
+    Wait-Until { (Read-Log) -match 'Spotify encontrado' } 'o app enxergar o Spotify'
+    # Tocando por último, este vira a "sessão atual" do Windows: é a armadilha do teste.
+    Start-FakePlayer 'Navegador'
+    Wait-Until { (Read-Log) -match 'Navegador\.exe' } 'o app enxergar o outro player'
+
     Add-Type -AssemblyName System.Security.Cryptography.ProtectedData
     $saved = Get-Content "$data/security.json" -Raw | ConvertFrom-Json
     $pin = [Text.Encoding]::ASCII.GetString([Security.Cryptography.ProtectedData]::Unprotect(
@@ -56,7 +73,21 @@ try {
 
     $env:MEUDECK_BROWSER = 'msedge'
     node "$PSScriptRoot/../panel/smoke.cjs" $pin
-    Assert ($LASTEXITCODE -eq 0) 'um navegador pareia, conecta e aciona o botão de teste'
+    Assert ($LASTEXITCODE -eq 0) 'um navegador pareia, conecta e usa os botões'
+
+    $commands = @(Get-Content "$Output/Spotify.txt") -join ' '
+    Assert ($commands -eq 'Next Pause Play Previous') "o Spotify recebeu cada comando uma vez ($commands)"
+    Assert (-not (Test-Path "$Output/Navegador.txt")) 'o outro player não recebeu nenhum comando'
+    Get-Process Spotify | Stop-Process
+    Wait-Until { (Read-Log) -match 'Spotify não encontrado' } 'o app perceber que o Spotify fechou'
+    Assert $true 'o app percebe quando o Spotify fecha'
+
+    $old = (Get-Process MeuDeck).Id
+    Start-Process (Resolve-Path $OtherVersion).Path
+    Wait-Until { $running = @(Get-Process MeuDeck); $running.Count -eq 1 -and $running[0].Id -ne $old } 'a outra versão assumir'
+    Start-Sleep 3
+    $port = (Get-Content "$data/security.json" -Raw | ConvertFrom-Json).port
+    Assert ($port -eq 8443) 'abrir outra versão fecha a antiga e mantém a porta'
 
     Assert (-not (Test-Path "$data/logs/falhas.txt")) 'nenhuma falha registrada pelo app'
 }
@@ -65,9 +96,9 @@ finally {
     $screen = [Windows.Forms.Screen]::PrimaryScreen.Bounds
     $image = [Drawing.Bitmap]::new($screen.Width, $screen.Height)
     [Drawing.Graphics]::FromImage($image).CopyFromScreen($screen.Location, [Drawing.Point]::Empty, $screen.Size)
-    $image.Save((Join-Path (Resolve-Path $Output) 'janela.png'))
+    $image.Save((Join-Path $Output 'janela.png'))
 
-    Get-Process MeuDeck -ErrorAction Ignore | Stop-Process
+    Get-Process MeuDeck, Spotify, Navegador -ErrorAction Ignore | Stop-Process
     Copy-Item "$data/logs" $Output -Recurse -ErrorAction Ignore
     Get-NetFirewallRule -DisplayName $ruleName -ErrorAction Ignore | Remove-NetFirewallRule
 }

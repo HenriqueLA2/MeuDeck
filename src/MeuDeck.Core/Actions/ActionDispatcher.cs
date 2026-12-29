@@ -13,6 +13,16 @@ public interface IActionHandler
     bool CanHandle(DeckAction action);
 
     Task<ActionResult> ExecuteAsync(DeckAction action, PairedDevice device, CancellationToken cancellation);
+
+    /// <summary>Aparência ao vivo do botão, ou nulo se ela nunca muda.</summary>
+    ButtonState? GetState(DeckAction action) => null;
+
+    /// <summary>Avisa que <see cref="GetState"/> passou a devolver outra coisa.</summary>
+    event Action? StateChanged
+    {
+        add { }
+        remove { }
+    }
 }
 
 /// <summary>

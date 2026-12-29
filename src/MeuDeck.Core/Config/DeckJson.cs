@@ -1,5 +1,6 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace MeuDeck.Core.Config;
 
@@ -15,8 +16,12 @@ internal static class DeckJson
         // Campo ausente ou nulo vira erro de leitura, em vez de um null escondido no objeto.
         RespectNullableAnnotations = true,
         RespectRequiredConstructorParameters = true,
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase, allowIntegerValues: false) },
     };
 
     /// <summary>Mensagens trocadas com o celular.</summary>
-    public static readonly JsonSerializerOptions Wire = new(JsonSerializerDefaults.Web);
+    public static readonly JsonSerializerOptions Wire = new(JsonSerializerDefaults.Web)
+    {
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
 }

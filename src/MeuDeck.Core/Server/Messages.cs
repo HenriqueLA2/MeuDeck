@@ -26,6 +26,18 @@ internal static class ServerMessages
         }),
     };
 
+    /// <summary>Vai junto em uma mensagem só, para a tecla e o nome da música nunca discordarem.</summary>
+    public static object Live(LiveState live)
+    {
+        var spotify = live.Spotify;
+        return new
+        {
+            type = "live",
+            live.Buttons,
+            nowPlaying = spotify.Title.Length > 0 ? new { spotify.Title, spotify.Artist } : null,
+        };
+    }
+
     public static object Pong(long seq) => new { type = "pong", seq };
 
     public static object Result(long seq, ActionResult result) => new { type = "result", seq, result.Ok, result.Message };

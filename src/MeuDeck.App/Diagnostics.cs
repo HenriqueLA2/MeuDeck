@@ -3,7 +3,7 @@ using System.Text;
 
 namespace MeuDeck.App;
 
-/// <summary>Texto para colar em um pedido de ajuda. Não inclui PIN, chaves nem o conteúdo dos botões.</summary>
+/// <summary>Texto para colar em um pedido de ajuda. Não inclui PIN, chaves, botões nem o que está tocando.</summary>
 internal static class Diagnostics
 {
     public static string Describe(DeckController controller)
@@ -19,6 +19,7 @@ internal static class Diagnostics
                 $"{lan.AdapterName} {lan.Address}/{lan.PrefixLength}{(lan.HasGateway ? "" : " (sem roteador)")}")))
             .AppendLine("Conectados: " + JoinOrNone(runtime.Hub.Phones.Select(phone => $"{phone.Name} ({phone.Address})")))
             .AppendLine($"Autorizados: {runtime.Devices.Devices.Count}")
+            .AppendLine($"Spotify: {(runtime.Spotify.State.IsOpen ? "encontrado" : "não encontrado")}; {runtime.Spotify.Details}")
             .AppendLine()
             .AppendLine("Registro:");
         foreach (var line in runtime.RecentLogLines) text.AppendLine(line);

@@ -42,11 +42,15 @@ jobs:
           dotnet-version: 10.0.x
       - run: dotnet test tests/MeuDeck.Tests
       - run: dotnet publish src/MeuDeck.App -c Release -o out
+      - run: dotnet publish src/MeuDeck.App -c Release -o out/other-version -p:Version=0.0.1
+      - run: dotnet publish tests/MeuDeck.FakePlayer -c Release -o out/players
       - run: npm ci
         working-directory: tests/panel
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1
-      - run: ./tests/windows/smoke.ps1 -Exe out/MeuDeck.exe -Output smoke
+      - run: >
+          ./tests/windows/smoke.ps1 -Exe out/MeuDeck.exe -OtherVersion out/other-version/MeuDeck.exe
+          -Players out/players -Output smoke
         shell: pwsh
       - uses: actions/upload-artifact@v6
         if: always()

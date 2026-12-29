@@ -1,7 +1,7 @@
-import { h, vibrate, vibrateError } from './dom.js';
+import { h } from './dom.js';
 import { icon } from './icons.js';
+import { Key } from './key.js';
 
-const BUSY_AFTER = 250;
 const TOAST_TIME = 3500;
 const HELP_AFTER = 12000;
 
@@ -11,10 +11,13 @@ const OFFLINE_TEXT = {
   'pc-closed': 'O MeuDeck foi fechado no PC.',
 };
 
-/** O painel: a grade de teclas e a barra com o estado da conexão. */
+/** O painel: a grade de teclas e a barra com a música atual ou o estado da conexão. */
 export class Deck {
-  #buttons = [];
+  #keys = [];
   #signature = null;
+  #live = {};
+  #nowPlaying = null;
+  #pcName = null;
   #onPress;
   #helpTimer = null;
   #toastTimer = null;
@@ -42,17 +45,28 @@ export class Deck {
     const signature = JSON.stringify(pages);
     if (signature === this.#signature) return;
     this.#signature = signature;
-    this.#buttons = pages.flatMap((page) => page.buttons);
-    this.#grid.replaceChildren(...this.#buttons.map((button, i) => this.#createKey(button, i)));
+    this.#keys = pages.flatMap((page) => page.buttons)
+      .map((button, order) => new Key(button, order, (pressed) => this.#press(pressed)));
+    this.#grid.replaceChildren(...this.#keys.map((key) => key.element));
+    this.#applyLive();
     this.#fillSlots();
+  }
+
+  /** O que muda sozinho: a aparência das teclas, pelo identificador, e a música atual. */
+  setLive({ buttons, nowPlaying }) {
+    this.#live = buttons;
+    this.#nowPlaying = nowPlaying ?? null;
+    this.#applyLive();
+    if (this.#pcName !== null) this.#showOnlineStatus();
   }
 
   setConnection({ state, reason, pcName }) {
     clearTimeout(this.#helpTimer);
     this.element.dataset.light = state === 'online' ? 'on' : 'off';
     this.#lamp.dataset.state = state;
+    this.#pcName = state === 'online' ? pcName : null;
     if (state === 'online') {
-      this.#status.textContent = pcName;
+      this.#showOnlineStatus();
       return;
     }
     this.#toast.removeAttribute('data-visible');
@@ -80,27 +94,23 @@ export class Deck {
     this.#toastTimer = setTimeout(() => this.#toast.removeAttribute('data-visible'), TOAST_TIME);
   }
 
-  #createKey(button, order) {
-    const key = h('button', { class: 'key', type: 'button', onclick: () => this.#press(button, key) },
-      icon(button.icon), h('span', { class: 'name' }, button.name));
-    key.style.setProperty('--color', button.color);
-    key.style.setProperty('--ink', readableInk(button.color));
-    key.style.setProperty('--order', order);
-    return key;
+  #applyLive() {
+    for (const key of this.#keys) key.setLive(this.#live[key.button.id]);
   }
 
-  async #press(button, key) {
-    vibrate(12);
-    const busy = setTimeout(() => key.setAttribute('aria-busy', 'true'), BUSY_AFTER);
-    const result = await this.#onPress(button);
-    clearTimeout(busy);
-    key.removeAttribute('aria-busy');
+  #showOnlineStatus() {
+    if (!this.#nowPlaying) {
+      this.#status.textContent = this.#pcName;
+      return;
+    }
+    const { title, artist } = this.#nowPlaying;
+    this.#status.replaceChildren(h('strong', {}, title), h('span', {}, artist));
+  }
 
-    delete key.dataset.result;
-    void key.offsetWidth; // sem isto, a animação não recomeça em toques seguidos
-    key.dataset.result = result.ok ? 'ok' : 'error';
-    if (!result.ok) vibrateError();
-    if (result.message) this.toast(result.message, result.ok ? 'info' : 'error');
+  async #press(button) {
+    const { ok, message } = await this.#onPress(button);
+    if (message) this.toast(message, ok ? 'info' : 'error');
+    return ok;
   }
 
   /** Desenha as vagas livres até preencher a tela, como em um deck físico. */
@@ -112,22 +122,10 @@ export class Deck {
     const columns = style.gridTemplateColumns.split(' ').length;
     const rows = Math.max(
       Math.floor((this.#grid.clientHeight + gap + 1) / rowHeight),
-      Math.ceil(this.#buttons.length / columns));
-    const wanted = Math.max(0, rows * columns - this.#buttons.length);
+      Math.ceil(this.#keys.length / columns));
+    const wanted = Math.max(0, rows * columns - this.#keys.length);
     const slots = [...this.#grid.querySelectorAll('.slot')];
     slots.slice(wanted).forEach((slot) => slot.remove());
     for (let i = slots.length; i < wanted; i++) this.#grid.append(h('span', { class: 'slot' }));
   }
-}
-
-/** Texto branco ou escuro: o que se ler melhor sobre a cor escolhida para a tecla. */
-function readableInk(color) {
-  const channels = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i.exec(color);
-  if (!channels) return '#ffffff';
-  const [r, g, b] = channels.slice(1).map((hex) => {
-    const value = parseInt(hex, 16) / 255;
-    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-  });
-  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  return 1.05 / (luminance + 0.05) >= 3.6 ? '#ffffff' : '#0d0f12';
 }

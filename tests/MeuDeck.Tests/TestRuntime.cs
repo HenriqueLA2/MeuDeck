@@ -4,7 +4,9 @@ using System.Security.Cryptography.X509Certificates;
 using MeuDeck.Core;
 using MeuDeck.Core.Actions;
 using MeuDeck.Core.Network;
+using MeuDeck.Core.Config;
 using MeuDeck.Core.Security;
+using MeuDeck.Core.Spotify;
 using Microsoft.Extensions.Time.Testing;
 
 namespace MeuDeck.Tests;
@@ -29,6 +31,7 @@ internal sealed class TestRuntime : IAsyncDisposable
             MachineName = "PC-TESTE",
             Protector = protector,
             Notifier = Notifier,
+            CreateSpotifyPlayer = _ => Spotify,
             DiscoverAddresses = () => Addresses,
             Time = Time,
         });
@@ -43,6 +46,8 @@ internal sealed class TestRuntime : IAsyncDisposable
     public FakeTimeProvider Time { get; } = new(DateTimeOffset.UtcNow);
 
     public RecordingNotifier Notifier { get; } = new();
+
+    public FakeSpotify Spotify { get; } = new();
 
     public DeckRuntime Runtime { get; }
 
@@ -91,6 +96,38 @@ internal sealed class RecordingNotifier : IDesktopNotifier
     public void Notify(string title, string message)
     {
         lock (Messages) Messages.Add(message);
+    }
+}
+
+internal sealed class FakeSpotify : ISpotifyPlayer
+{
+    /// <summary>Um PNG não precisa estar completo para o servidor: só o começo é conferido.</summary>
+    public static CoverImage Cover(byte variation = 0) =>
+        CoverImage.TryCreate([0x89, (byte)'P', (byte)'N', (byte)'G', variation])!;
+
+    public SpotifyState State { get; private set; } = SpotifyState.Closed;
+
+    public string Details => "de mentira";
+
+    public List<SpotifyCommand> Commands { get; } = [];
+
+    public bool Accepts { get; set; } = true;
+
+    public event Action? StateChanged;
+
+    public void Play(string title, string artist = "Artista", CoverImage? cover = null) =>
+        Change(new SpotifyState(true, true, true, true, title, artist, cover));
+
+    public void Change(SpotifyState state)
+    {
+        State = state;
+        StateChanged?.Invoke();
+    }
+
+    public Task<bool> SendAsync(SpotifyCommand command, CancellationToken cancellation)
+    {
+        Commands.Add(command);
+        return Task.FromResult(Accepts);
     }
 }
 

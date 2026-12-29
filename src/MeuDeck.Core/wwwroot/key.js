@@ -1,0 +1,78 @@
+import { h, vibrate, vibrateError } from './dom.js';
+import { icon } from './icons.js';
+
+const BUSY_AFTER = 250;
+
+/** Uma tecla do painel: a aparência cadastrada e, por cima dela, o que o PC informa ao vivo. */
+export class Key {
+  #icon = h('span', { class: 'icon' });
+  #name = h('span', { class: 'name' });
+  #onPress;
+  #shape = null;
+  #image = null;
+
+  constructor(button, order, onPress) {
+    this.button = button;
+    this.#onPress = onPress;
+    this.element = h('button', { class: 'key', type: 'button', onclick: () => this.#press() }, this.#icon, this.#name);
+    this.element.style.setProperty('--color', button.color);
+    this.element.style.setProperty('--ink', readableInk(button.color));
+    this.element.style.setProperty('--order', order);
+    this.setLive();
+  }
+
+  /** @param live O que muda sozinho; o que faltar mantém a aparência cadastrada. */
+  setLive(live = {}) {
+    this.#name.textContent = live.name ?? this.button.name;
+    this.element.setAttribute('aria-label', live.name ? `${this.button.name}: ${live.name}` : this.button.name);
+    this.element.toggleAttribute('data-idle', live.available === false);
+    this.#setIcon(live.icon ?? this.button.icon);
+    this.#setImage(live.image ?? null);
+  }
+
+  #setIcon(shape) {
+    if (shape === this.#shape) return;
+    this.#shape = shape;
+    this.#icon.replaceChildren(icon(shape));
+  }
+
+  /** Só troca depois de a imagem nova chegar, para a tecla não piscar entre duas músicas. */
+  async #setImage(path) {
+    if (path === this.#image) return;
+    this.#image = path;
+    let loaded = false;
+    if (path) {
+      const image = new Image();
+      image.src = path;
+      loaded = await image.decode().then(() => true, () => false);
+      if (this.#image !== path) return;
+    }
+    this.element.toggleAttribute('data-image', loaded);
+    this.element.style.setProperty('--image', loaded ? `url("${path}")` : 'none');
+  }
+
+  async #press() {
+    vibrate(12);
+    const busy = setTimeout(() => this.element.setAttribute('aria-busy', 'true'), BUSY_AFTER);
+    const ok = await this.#onPress(this.button);
+    clearTimeout(busy);
+    this.element.removeAttribute('aria-busy');
+
+    delete this.element.dataset.result;
+    void this.element.offsetWidth; // sem isto, a animação não recomeça em toques seguidos
+    this.element.dataset.result = ok ? 'ok' : 'error';
+    if (!ok) vibrateError();
+  }
+}
+
+/** Texto branco ou escuro: o que se ler melhor sobre a cor escolhida para a tecla. */
+function readableInk(color) {
+  const channels = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i.exec(color);
+  if (!channels) return '#ffffff';
+  const [r, g, b] = channels.slice(1).map((hex) => {
+    const value = parseInt(hex, 16) / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  });
+  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return 1.05 / (luminance + 0.05) >= 3.6 ? '#ffffff' : '#0d0f12';
+}

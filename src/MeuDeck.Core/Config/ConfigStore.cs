@@ -11,13 +11,9 @@ public sealed class ConfigStore
     public ConfigStore(string path, ILogger<ConfigStore> logger)
     {
         _file = new JsonFile<DeckConfig>(path, logger);
-        if (_file.Load() is { } saved)
-        {
-            Current = saved;
-            return;
-        }
-        Current = DeckConfig.CreateDefault();
-        _file.Save(Current);
+        var saved = _file.Load();
+        Current = saved is null ? DeckConfig.CreateDefault() : ConfigUpgrade.Apply(saved);
+        if (saved?.Version != Current.Version) _file.Save(Current);
     }
 
     public DeckConfig Current { get; private set; }

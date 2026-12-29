@@ -1,0 +1,96 @@
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices.WindowsRuntime;
+using Windows.Media;
+using Windows.Storage.Streams;
+
+namespace MeuDeck.FakePlayer;
+
+/// <summary>
+/// Player de mentira para o teste no Windows. Ele se registra na mídia do sistema como um app comum
+/// e anota os comandos que recebe. O Windows identifica o player pelo nome do .exe, então uma cópia
+/// chamada Spotify.exe se passa pelo Spotify. Uso: Nome.exe [arquivo de registro]
+/// </summary>
+internal sealed class PlayerForm : Form
+{
+    private readonly string _log;
+    private SystemMediaTransportControls? _media;
+    private int _song = 1;
+
+    private PlayerForm(string log)
+    {
+        _log = log;
+        Text = Path.GetFileNameWithoutExtension(Environment.ProcessPath);
+    }
+
+    [STAThread]
+    private static void Main(string[] args)
+    {
+        ApplicationConfiguration.Initialize();
+        Application.Run(new PlayerForm(args[0]));
+    }
+
+    protected override async void OnShown(EventArgs e)
+    {
+        base.OnShown(e);
+        _media = SystemMediaTransportControlsInterop.GetForWindow(Handle);
+        _media.IsPlayEnabled = _media.IsPauseEnabled = _media.IsNextEnabled = _media.IsPreviousEnabled = true;
+        _media.ButtonPressed += (_, press) => BeginInvoke(() => OnCommand(press.Button));
+        _media.IsEnabled = true;
+        await ShowSongAsync();
+        _media.PlaybackStatus = MediaPlaybackStatus.Playing;
+    }
+
+    private async void OnCommand(SystemMediaTransportControlsButton command)
+    {
+        File.AppendAllText(_log, command + Environment.NewLine);
+        switch (command)
+        {
+            case SystemMediaTransportControlsButton.Play:
+                _media!.PlaybackStatus = MediaPlaybackStatus.Playing;
+                break;
+            case SystemMediaTransportControlsButton.Pause:
+                _media!.PlaybackStatus = MediaPlaybackStatus.Paused;
+                break;
+            case SystemMediaTransportControlsButton.Next:
+                _song++;
+                await ShowSongAsync();
+                break;
+            case SystemMediaTransportControlsButton.Previous:
+                _song--;
+                await ShowSongAsync();
+                break;
+        }
+    }
+
+    private async Task ShowSongAsync()
+    {
+        var display = _media!.DisplayUpdater;
+        display.Type = MediaPlaybackType.Music;
+        display.MusicProperties.Title = $"{Text}, música {_song}";
+        display.MusicProperties.Artist = "Artista de teste";
+        display.Thumbnail = RandomAccessStreamReference.CreateFromStream(await DrawFramedCoverAsync());
+        display.Update();
+    }
+
+    /// <summary>Imita a imagem do Spotify: a capa menor, encostada no topo, com uma marca embaixo.</summary>
+    private async Task<InMemoryRandomAccessStream> DrawFramedCoverAsync()
+    {
+        using var image = new Bitmap(300, 300);
+        using (var canvas = Graphics.FromImage(image))
+        {
+            canvas.Clear(Color.White);
+            var cover = new Rectangle(33, 0, 234, 234);
+            using var paint = new LinearGradientBrush(cover, Color.FromArgb(40 * _song, 60, 160), Color.FromArgb(200, 40 * _song, 60), 45f);
+            canvas.FillRectangle(paint, cover);
+            canvas.FillEllipse(Brushes.Black, 120, 250, 60, 30);
+        }
+        using var png = new MemoryStream();
+        image.Save(png, ImageFormat.Png);
+
+        var stream = new InMemoryRandomAccessStream();
+        await stream.WriteAsync(png.ToArray().AsBuffer());
+        stream.Seek(0);
+        return stream;
+    }
+}

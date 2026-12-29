@@ -105,7 +105,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
   color: var(--cap-legend);
 }
 
-.grid .key svg { width: 40%; aspect-ratio: 1; stroke-width: 1.8; }
+.icon { display: grid; place-items: center; width: 40%; }
+.icon svg { width: 100%; aspect-ratio: 1; stroke-width: 1.8; }
 
 .name {
   display: -webkit-box;
@@ -145,6 +146,18 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 
 .deck[data-light="on"] .key:active::before { filter: brightness(1.2); }
 
+/* Em repouso: conectada, mas sem o que controlar agora. */
+.deck[data-light="on"] .key[data-idle] { color: var(--muted); box-shadow: inset 0 1px 0 rgb(255 255 255 / .08); }
+.deck[data-light="on"] .key[data-idle]::before { background: color-mix(in oklab, var(--color) 16%, var(--cap)); box-shadow: none; }
+
+/* Coberta por uma imagem, como a capa do álbum. A sombra embaixo garante a leitura do nome. */
+.key[data-image]::before {
+  background: linear-gradient(rgb(0 0 0 / .18), rgb(0 0 0 / .22) 40%, rgb(0 0 0 / .86)), var(--image) center / cover;
+}
+
+.deck[data-light="on"] .key[data-image] { color: #fff; box-shadow: 0 0 30px -12px rgb(255 255 255 / .55); }
+.key[data-image] .icon { filter: drop-shadow(0 1px 5px rgb(0 0 0 / .7)); }
+
 /* Resposta do PC a um toque. */
 .grid .key::after {
   content: "";
@@ -158,7 +171,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 .key[data-result="ok"]::after { animation: confirm .5s; }
 .key[data-result="error"] { --ring: var(--red); animation: shake .32s; }
 .key[data-result="error"]::after { animation: confirm .9s; }
-.key[aria-busy="true"] svg { animation: wait 1s infinite alternate; }
+.key[aria-busy="true"] .icon { animation: wait 1s infinite alternate; }
 
 /* ---------- Barra ---------- */
 
@@ -179,6 +192,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 
 .status { flex: 1; min-width: 0; color: var(--muted); font-size: 14px; line-height: 1.3; }
 .deck[data-light="off"] .status { color: var(--text); }
+.status strong, .status span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.status strong { color: var(--text); }
 
 .command {
   flex: none;

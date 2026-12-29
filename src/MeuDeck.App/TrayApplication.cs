@@ -26,6 +26,7 @@ internal sealed class TrayApplication : ApplicationContext, IDesktopNotifier
             DataFolder = dataFolder,
             Protector = new DpapiProtector(),
             Notifier = this,
+            CreateSpotifyPlayer = loggers => new SpotifyPlayer(loggers),
         }));
         _form = new ConnectForm(_controller, _icon);
         _ = _form.Handle; // cria a janela agora, para os avisos de outras threads terem a quem se dirigir
@@ -46,6 +47,7 @@ internal sealed class TrayApplication : ApplicationContext, IDesktopNotifier
         _controller.Changed += () => OnUiThread(RefreshAll);
         _controller.Runtime.Actions.Pressed += (button, device) => OnUiThread(() => _form.ShowLastPress(button, device));
         instance.OnShowRequested(() => OnUiThread(ShowForm));
+        instance.OnCloseRequested(() => OnUiThread(ExitThread));
 
         ShowForm();
         _ = _controller.StartAsync();

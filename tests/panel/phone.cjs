@@ -11,6 +11,9 @@ const { chromium } = require('playwright');
 const HOST = path.join(__dirname, '../MeuDeck.DevHost/bin/Debug/net10.0/MeuDeck.DevHost.dll');
 const PHONE = { viewport: { width: 412, height: 860 }, hasTouch: true, isMobile: true };
 
+/** A tecla que mostra uma notificação no PC. */
+const TEST_KEY = '.key[aria-label="Testar conexão"]';
+
 /** O PC: o servidor de verdade, com comandos para simular o que acontece nele. */
 class Pc {
   static async start() {
@@ -112,4 +115,4 @@ async function until(check, what, limit = 10000) {
   }
 }
 
-module.exports = { Pc, launch, launchTrusting, lights, openPhone, pair, typePin, until };
+module.exports = { TEST_KEY, Pc, launch, launchTrusting, lights, openPhone, pair, typePin, until };

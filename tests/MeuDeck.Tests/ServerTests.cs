@@ -107,10 +107,11 @@ public sealed class ServerTests : IAsyncLifetime
         using var socket = CreateSocket(_test.Origin);
         await ConnectAsync(socket);
         Assert.Equal("PC-TESTE", (await ReceiveAsync(socket, "hello")).GetProperty("pc").GetString());
-        var button = (await ReceiveAsync(socket, "layout")).GetProperty("pages")[0].GetProperty("buttons")[0];
-        Assert.False(button.TryGetProperty("action", out _));
+        var buttons = (await ReceiveAsync(socket, "layout")).GetProperty("pages")[0].GetProperty("buttons").EnumerateArray().ToList();
+        Assert.All(buttons, button => Assert.False(button.TryGetProperty("action", out _)));
+        Assert.Contains(buttons, button => button.GetProperty("id").GetString() == "test-connection");
 
-        await SendAsync(socket, new { type = "press", button = button.GetProperty("id").GetString(), seq = 7 });
+        await SendAsync(socket, new { type = "press", button = "test-connection", seq = 7 });
         var ok = await ReceiveAsync(socket, "result");
         Assert.True(ok.GetProperty("ok").GetBoolean());
         Assert.Equal(7, ok.GetProperty("seq").GetInt32());
@@ -208,6 +209,47 @@ public sealed class ServerTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NotModified, (await browser.SendAsync(request)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await browser.GetAsync("/../security.json")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await browser.GetAsync("/config.json")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Celular_recebe_a_musica_ao_conectar_e_a_cada_mudanca()
+    {
+        await PairAsync();
+        _test.Spotify.Play("Primeira", "Alguém", FakeSpotify.Cover(1));
+        using var socket = CreateSocket(_test.Origin);
+        await ConnectAsync(socket);
+
+        var live = await ReceiveAsync(socket, "live");
+        Assert.Equal("Primeira", live.GetProperty("nowPlaying").GetProperty("title").GetString());
+        var key = live.GetProperty("buttons").GetProperty("spotify-play-pause");
+        Assert.Equal(("Primeira", "pause"), (key.GetProperty("name").GetString(), key.GetProperty("icon").GetString()));
+
+        _test.Spotify.Change(_test.Spotify.State with { IsPlaying = false });
+        key = (await ReceiveAsync(socket, "live")).GetProperty("buttons").GetProperty("spotify-play-pause");
+        Assert.Equal("play", key.GetProperty("icon").GetString());
+
+        _test.Spotify.Change(MeuDeck.Core.Spotify.SpotifyState.Closed);
+        live = await ReceiveAsync(socket, "live");
+        Assert.False(live.TryGetProperty("nowPlaying", out _));
+        Assert.False(live.GetProperty("buttons").GetProperty("spotify-next").GetProperty("available").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Capa_exige_a_chave_e_sai_do_endereco_informado()
+    {
+        _test.Spotify.Play("Música", cover: FakeSpotify.Cover(1));
+        var path = $"/api/spotify/cover/{FakeSpotify.Cover(1).Id}";
+        using var stranger = _test.CreateBrowser();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await stranger.GetAsync(path)).StatusCode);
+
+        await PairAsync();
+        using var phone = _test.CreateBrowser(_cookies);
+        var cover = await phone.GetAsync(path);
+        Assert.Equal("image/png", cover.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(FakeSpotify.Cover(1).Content, await cover.Content.ReadAsByteArrayAsync());
+
+        _test.Spotify.Play("Outra", cover: FakeSpotify.Cover(2));
+        Assert.Equal(HttpStatusCode.NotFound, (await phone.GetAsync(path)).StatusCode);
     }
 
     private async Task PairAsync()

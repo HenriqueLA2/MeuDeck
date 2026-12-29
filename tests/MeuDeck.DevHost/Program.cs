@@ -2,6 +2,7 @@ using System.Text.Json;
 using MeuDeck.Core;
 using MeuDeck.Core.Actions;
 using MeuDeck.Core.Security;
+using MeuDeck.DevHost;
 using Microsoft.Extensions.Logging;
 
 // Servidor do MeuDeck sem a parte do Windows, para desenvolver e testar o painel em qualquer sistema.
@@ -9,12 +10,14 @@ using Microsoft.Extensions.Logging;
 // Cada linha da saída é um evento em JSON; comandos entram pela entrada padrão.
 
 var folder = args.FirstOrDefault() ?? Path.Combine(Path.GetTempPath(), "meudeck-dev");
+var spotify = new DevSpotify();
 await using var runtime = new DeckRuntime(new DeckRuntimeOptions
 {
     DataFolder = folder,
     MachineName = "PC-SALA",
     Protector = new NoProtection(),
     Notifier = new ConsoleNotifier(),
+    CreateSpotifyPlayer = _ => spotify,
     ConfigureLogging = logging => logging.AddFilter("Microsoft", LogLevel.Warning),
 });
 
@@ -29,6 +32,8 @@ while (Console.ReadLine() is { } command)
         case "stop": await runtime.Server.StopAsync(); Print("stopped", ""); break;
         case "revoke": foreach (var device in runtime.Devices.Devices) runtime.Devices.Revoke(device.Id); Print("revoked", ""); break;
         case "new-pin": runtime.Pairing.RenewPin(); Print("pin", runtime.Pairing.Pin); break;
+        case "spotify-open": spotify.Open(); Print("spotify", "open"); break;
+        case "spotify-close": spotify.Close(); Print("spotify", "closed"); break;
         case "exit": return;
     }
 }

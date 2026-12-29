@@ -7,6 +7,10 @@ const SHAPES = {
   'backspace': '<path d="M10 5a2 2 0 0 0-1.344.519l-6.328 5.74a1 1 0 0 0 0 1.481l6.328 5.741A2 2 0 0 0 10 19h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2z"/><path d="m12 9 6 6"/><path d="m18 9-6 6"/>',
   'close': '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
   'back': '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
+  'play': '<g fill="currentColor"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></g>',
+  'pause': '<g fill="currentColor"><rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/></g>',
+  'previous': '<g fill="currentColor"><path d="M17.971 4.285A2 2 0 0 1 21 6v12a2 2 0 0 1-3.029 1.715l-9.997-5.998a2 2 0 0 1-.003-3.432z"/><path d="M3 20V4"/></g>',
+  'next': '<g fill="currentColor"><path d="M21 4v16"/><path d="M6.029 4.285A2 2 0 0 0 3 6v12a2 2 0 0 0 3.029 1.715l9.997-5.998a2 2 0 0 0 .003-3.432z"/></g>',
   'default': '<rect width="18" height="18" x="3" y="3" rx="2"/>',
 };
 
@@ -15,6 +19,7 @@ export function icon(name) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');
   svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('data-icon', name);
   svg.innerHTML = Object.hasOwn(SHAPES, name) ? SHAPES[name] : SHAPES.default;
   return svg;
 }

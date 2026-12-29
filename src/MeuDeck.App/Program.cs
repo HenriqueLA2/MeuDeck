@@ -12,7 +12,7 @@ internal static class Program
         // Cópia com privilégios de administrador, aberta só para criar a regra do firewall.
         if (args is [Firewall.ElevatedArgument, var port]) return Firewall.RunElevated(port);
 
-        using var instance = SingleInstance.TryAcquire();
+        using var instance = SingleInstance.TryAcquire(Application.ProductVersion);
         if (instance is null) return 0;
 
         ApplicationConfiguration.Initialize();

@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { after, afterEach, before, beforeEach, describe, it } = require('node:test');
-const { Pc, launch, launchTrusting, lights, openPhone, pair, typePin, until } = require('./phone.cjs');
+const { TEST_KEY, Pc, launch, launchTrusting, lights, openPhone, pair, typePin, until } = require('./phone.cjs');
 
 const wrongPin = (pc) => (pc.pin === '000000' ? '111111' : '000000');
 const message = (page) => page.textContent('.pin .message');
@@ -46,7 +46,7 @@ describe('painel no celular', { concurrency: false }, () => {
 
   it('executa a ação no PC e confirma o toque', async () => {
     await pair(page, pc);
-    await page.tap('.grid .key');
+    await page.tap(TEST_KEY);
     await page.waitForSelector('.key[data-result="ok"]');
     await pc.waitFor('notification');
     assert.equal(await page.textContent('.toast'), 'O PC recebeu o toque.');
@@ -58,7 +58,7 @@ describe('painel no celular', { concurrency: false }, () => {
     await lights(page, 'off', 1000);
     assert.equal(await status(page), 'O MeuDeck foi fechado no PC.');
 
-    await page.tap('.grid .key');
+    await page.tap(TEST_KEY);
     await page.waitForSelector('.key[data-result="error"]');
     assert.equal(await page.textContent('.toast'), 'Sem conexão com o PC.');
 
@@ -96,7 +96,7 @@ describe('painel no celular', { concurrency: false }, () => {
     await pc.command('revoke', 'revoked');
     await page.waitForSelector('.pin', { timeout: 2000 });
     await pair(page, pc);
-    await page.tap('.grid .key');
+    await page.tap(TEST_KEY);
     await page.waitForSelector('.key[data-result="ok"]');
   });
 
@@ -120,7 +120,7 @@ describe('painel no celular', { concurrency: false }, () => {
 
     await page.tap('[aria-label="Sair da tela cheia"]');
     await page.waitForFunction(() => document.fullscreenElement === null);
-    await page.tap('.grid .key');
+    await page.tap(TEST_KEY);
     await page.waitForSelector('.key[data-result="ok"]');
     assert.equal(await isFullscreen(), false, 'quem saiu de propósito não deve voltar sem pedir');
   });
@@ -163,6 +163,36 @@ describe('painel no celular', { concurrency: false }, () => {
     await lights(page, 'on');
   });
 
+  it('mostra a música do Spotify e acompanha pausa, troca e fechamento', async () => {
+    const play = page.locator('.key[aria-label^="Tocar"]');
+    const playIcon = (name) => play.locator(`[data-icon="${name}"]`).waitFor();
+    const song = (title) => page.waitForFunction((text) => document.querySelector('.status strong')?.textContent === text, title);
+    await pair(page, pc);
+    await play.tap();
+    await page.waitForSelector('.key[data-result="error"]');
+    assert.match(await page.textContent('.toast'), /Abra o app/);
+
+    await pc.command('spotify-open', 'spotify');
+    await song('Águas de março');
+    await page.waitForSelector('.key[data-image]');
+    await playIcon('pause');
+    assert.equal(await play.locator('.name').textContent(), 'Águas de março');
+    const firstCover = await play.evaluate((key) => key.style.getPropertyValue('--image'));
+
+    await play.tap();
+    await playIcon('play');
+    await page.tap('.key[aria-label="Próxima"]');
+    await song('Uma música de nome bem comprido, só para testar');
+    await playIcon('pause');
+    await until(() => play.evaluate((key, old) => key.style.getPropertyValue('--image') !== old, firstCover), 'a capa trocar');
+    await page.tap('.key[aria-label="Anterior"]');
+    await song('Águas de março');
+
+    await pc.command('spotify-close', 'spotify');
+    await page.waitForFunction(() => document.querySelector('.status').textContent === 'PC-SALA');
+    await page.waitForSelector('.key[data-idle][aria-label="Tocar"]:not([data-image])');
+  });
+
   it('oferece o certificado para baixar no modo rápido', async () => {
     await pair(page, pc);
     await page.tap('[aria-label="Ajustes"]');
@@ -184,7 +214,7 @@ describe('com o certificado instalado', { concurrency: false }, () => {
       await pc.stopServer();
       await page.reload();
       await lights(page, 'off');
-      assert.equal(await page.locator('.grid .key').count(), 1, 'as últimas teclas conhecidas aparecem apagadas');
+      assert.equal(await page.locator('.grid .key').count(), 4, 'as últimas teclas conhecidas aparecem apagadas');
       await pc.startServer();
       await lights(page, 'on', 8000);
     } finally {

@@ -5,6 +5,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/MeuDeck.DevHost/MeuDeck.DevHost.csproj" />
+    <Project Path="tests/MeuDeck.FakePlayer/MeuDeck.FakePlayer.csproj" />
     <Project Path="tests/MeuDeck.Tests/MeuDeck.Tests.csproj" />
   </Folder>
 </Solution>

@@ -5,6 +5,7 @@ using MeuDeck.Core.Logging;
 using MeuDeck.Core.Network;
 using MeuDeck.Core.Security;
 using MeuDeck.Core.Server;
+using MeuDeck.Core.Spotify;
 using Microsoft.Extensions.Logging;
 
 namespace MeuDeck.Core;
@@ -17,6 +18,8 @@ public sealed record DeckRuntimeOptions
     public required ISecretProtector Protector { get; init; }
 
     public required IDesktopNotifier Notifier { get; init; }
+
+    public required Func<ILoggerFactory, ISpotifyPlayer> CreateSpotifyPlayer { get; init; }
 
     public string MachineName { get; init; } = Environment.MachineName;
 
@@ -54,18 +57,21 @@ public sealed class DeckRuntime : IAsyncDisposable
         Certificates = new CertificateManager(
             Path.Combine(folder, "certificates"), MachineName, options.Protector, options.Time,
             _loggers.CreateLogger<CertificateManager>());
-        Actions = new ActionDispatcher(
-            Config, [new TestActionHandler(options.Notifier)], _loggers.CreateLogger<ActionDispatcher>());
-        Hub = new DeckHub(MachineName, Config, Devices, Actions, options.Time, _loggers.CreateLogger<DeckHub>());
+        Spotify = options.CreateSpotifyPlayer(_loggers);
+        IReadOnlyList<IActionHandler> handlers = [new TestActionHandler(options.Notifier), new SpotifyActionHandler(Spotify)];
+        Actions = new ActionDispatcher(Config, handlers, _loggers.CreateLogger<ActionDispatcher>());
+        var live = new LiveState(Config, handlers, Spotify);
+        Hub = new DeckHub(MachineName, Config, live, Devices, Actions, options.Time, _loggers.CreateLogger<DeckHub>());
 
         var hosts = new HostPolicy(Lan);
-        var endpoints = new PanelEndpoints(MachineName, new PanelFiles(), hosts, Pairing, Devices, Certificates, Hub);
+        var endpoints = new PanelEndpoints(MachineName, new PanelFiles(), hosts, Pairing, Devices, Certificates, Spotify, Hub);
         Server = new DeckServer(
             security, Lan, Certificates, Hub, endpoints,
             new ConnectionGate(Lan, hosts, _loggers.CreateLogger<ConnectionGate>()), _loggers);
 
         Lan.Changed += () => Certificates.TryCover(Lan.Addresses.Select(address => address.Address));
         Config.Changed += _ => Hub.BroadcastLayout();
+        live.Changed += Hub.BroadcastLiveState;
         Devices.Revoked += Hub.Disconnect;
     }
 
@@ -83,6 +89,8 @@ public sealed class DeckRuntime : IAsyncDisposable
 
     public CertificateManager Certificates { get; }
 
+    public ISpotifyPlayer Spotify { get; }
+
     public ActionDispatcher Actions { get; }
 
     public DeckHub Hub { get; }
@@ -99,6 +107,7 @@ public sealed class DeckRuntime : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await Server.DisposeAsync();
+        (Spotify as IDisposable)?.Dispose();
         Lan.Dispose();
         Certificates.Dispose();
         _loggers.Dispose();

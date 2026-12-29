@@ -45,6 +45,7 @@ connection.addEventListener('layout', ({ detail }) => {
   storage.set('layout', detail);
   deck.setLayout(detail);
 });
+connection.addEventListener('live', ({ detail }) => deck.setLive(detail));
 screen.addEventListener('change', () => deck.setFullscreen(screen.isFullscreen));
 
 // Enquanto a conexão não chega, mostra apagadas as últimas teclas conhecidas.

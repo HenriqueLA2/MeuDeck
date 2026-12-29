@@ -12,8 +12,8 @@ public sealed record ConnectedPhone(string DeviceId, string Name, IPAddress Addr
 
 /// <summary>Reúne os celulares conectados, recebe os toques e distribui as atualizações.</summary>
 public sealed class DeckHub(
-    string machineName, ConfigStore config, DeviceRegistry devices, ActionDispatcher dispatcher, TimeProvider time,
-    ILogger<DeckHub> logger)
+    string machineName, ConfigStore config, LiveState live, DeviceRegistry devices, ActionDispatcher dispatcher,
+    TimeProvider time, ILogger<DeckHub> logger)
 {
     /// <summary>Códigos de fechamento combinados com o painel (faixa 4000 a 4999, de uso livre).</summary>
     public const int AccessRevoked = 4001;
@@ -45,6 +45,7 @@ public sealed class DeckHub(
         {
             client.Send(ServerMessages.Hello(machineName, panelVersion, device.Name));
             client.Send(ServerMessages.Layout(config.Current));
+            client.Send(ServerMessages.Live(live));
 
             var pressesRunning = 0;
             await client.RunAsync(message =>
@@ -76,9 +77,11 @@ public sealed class DeckHub(
 
     public void BroadcastLayout()
     {
-        var layout = ServerMessages.Layout(config.Current);
-        foreach (var client in _clients.Keys) client.Send(layout);
+        Broadcast(ServerMessages.Layout(config.Current));
+        BroadcastLiveState();
     }
+
+    public void BroadcastLiveState() => Broadcast(ServerMessages.Live(live));
 
     /// <summary>Derruba na hora as conexões de um celular que perdeu o acesso.</summary>
     public void Disconnect(string deviceId)
@@ -98,6 +101,11 @@ public sealed class DeckHub(
 
         var deadline = Environment.TickCount64 + (long)wait.TotalMilliseconds;
         while (!_clients.IsEmpty && Environment.TickCount64 < deadline) await Task.Delay(20);
+    }
+
+    private void Broadcast(object message)
+    {
+        foreach (var client in _clients.Keys) client.Send(message);
     }
 
     private static void SayGoodbye(DeckClient client) =>

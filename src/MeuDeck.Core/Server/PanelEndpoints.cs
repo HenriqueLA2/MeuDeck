@@ -1,6 +1,7 @@
 using System.Net;
 using MeuDeck.Core.Certificates;
 using MeuDeck.Core.Security;
+using MeuDeck.Core.Spotify;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 
@@ -9,7 +10,7 @@ namespace MeuDeck.Core.Server;
 /// <summary>Rotas usadas pelo painel do celular.</summary>
 internal sealed class PanelEndpoints(
     string machineName, PanelFiles files, HostPolicy hosts, PairingService pairing, DeviceRegistry devices,
-    CertificateManager certificates, DeckHub hub)
+    CertificateManager certificates, ISpotifyPlayer spotify, DeckHub hub)
 {
     /// <summary>O prefixo __Host- faz o navegador exigir HTTPS e prender o cookie a este endereço.</summary>
     public const string CookieName = "__Host-meudeck";
@@ -25,6 +26,7 @@ internal sealed class PanelEndpoints(
         app.MapGet("/api/session", GetSession);
         app.MapPost("/api/pair", Pair);
         app.MapPost("/api/unpair", Unpair);
+        app.MapGet("/api/spotify/cover/{id}", GetCover);
         app.MapGet("/certificate", DownloadCertificate);
         app.Map("/ws", OpenSocketAsync);
         // O padrão explícito inclui caminhos com extensão, como /app.js.
@@ -97,6 +99,19 @@ internal sealed class PanelEndpoints(
         if (Authenticate(context) is { } device) devices.Revoke(device.Id);
         context.Response.Cookies.Delete(CookieName, new CookieOptions { Secure = true, Path = "/" });
         return Results.NoContent();
+    }
+
+    /// <summary>
+    /// O endereço muda junto com a capa, então o celular pode guardar cada uma. Exige a chave: o que
+    /// a pessoa ouve não é da conta de outros aparelhos da rede.
+    /// </summary>
+    private IResult GetCover(HttpContext context, string id)
+    {
+        if (Authenticate(context) is null) return Results.Unauthorized();
+        if (spotify.State.Cover is not { } cover || cover.Id != id) return Results.NotFound();
+
+        context.Response.Headers.CacheControl = "private, max-age=604800, immutable";
+        return Results.Bytes(cover.Content, cover.ContentType);
     }
 
     /// <summary>
