@@ -3,3 +3,8 @@ INetFwRules
 INetFwRule
 NetFwPolicy2
 NetFwRule
+INetworkListManager
+NetworkListManager
+IEnumNetworkConnections
+INetworkConnection
+INetwork

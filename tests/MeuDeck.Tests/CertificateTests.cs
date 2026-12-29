@@ -105,7 +105,7 @@ public sealed class CertificateTests
         return chain.Build(certificate);
     }
 
-    private static LanAddress Lan(string address) => new(IPAddress.Parse(address), 24, "Wi-Fi", true);
+    private static LanAddress Lan(string address) => new(IPAddress.Parse(address), 24, "Wi-Fi", true, TestRuntime.Home);
 
     private static List<IPAddress> AddressesOf(X509Certificate2 certificate) =>
         [.. certificate.Extensions.OfType<X509SubjectAlternativeNameExtension>().Single().EnumerateIPAddresses()];

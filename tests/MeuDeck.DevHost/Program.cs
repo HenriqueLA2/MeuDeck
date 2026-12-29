@@ -1,6 +1,7 @@
 using System.Text.Json;
 using MeuDeck.Core;
 using MeuDeck.Core.Actions;
+using MeuDeck.Core.Network;
 using MeuDeck.Core.Security;
 using MeuDeck.DevHost;
 using Microsoft.Extensions.Logging;
@@ -11,16 +12,19 @@ using Microsoft.Extensions.Logging;
 
 var folder = args.FirstOrDefault() ?? Path.Combine(Path.GetTempPath(), "meudeck-dev");
 var spotify = new DevSpotify();
+var network = new LanNetwork("dev", "Rede de desenvolvimento");
 await using var runtime = new DeckRuntime(new DeckRuntimeOptions
 {
     DataFolder = folder,
     MachineName = "PC-SALA",
+    DiscoverAddresses = () => LanDiscovery.GetAddresses(_ => network),
     Protector = new NoProtection(),
     Notifier = new ConsoleNotifier(),
     CreateSpotifyPlayer = _ => spotify,
     ConfigureLogging = logging => logging.AddFilter("Microsoft", LogLevel.Warning),
 });
 
+runtime.Networks.Allow(network);
 runtime.Hub.PhonesChanged += () => Print("phones", string.Join("; ", runtime.Hub.Phones.Select(phone => $"{phone.Name} ({phone.Address})")));
 await StartAsync();
 

@@ -25,6 +25,7 @@ internal sealed class TrayApplication : ApplicationContext, IDesktopNotifier
         {
             DataFolder = dataFolder,
             Protector = new DpapiProtector(),
+            DiscoverAddresses = WindowsNetworks.GetAddresses,
             Notifier = this,
             CreateSpotifyPlayer = loggers => new SpotifyPlayer(loggers),
         }));
@@ -50,7 +51,7 @@ internal sealed class TrayApplication : ApplicationContext, IDesktopNotifier
         instance.OnCloseRequested(() => OnUiThread(ExitThread));
 
         ShowForm();
-        _ = _controller.StartAsync();
+        _ = _controller.ApplyAsync();
     }
 
     public void Notify(string title, string message) =>

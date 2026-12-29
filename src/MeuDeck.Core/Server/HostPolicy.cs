@@ -14,7 +14,7 @@ internal sealed class HostPolicy(LanMonitor lan)
     public bool IsAllowedHost(string host) =>
         host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
         || (IPAddress.TryParse(host, out var address)
-            && (IPAddress.IsLoopback(address) || lan.Addresses.Any(own => own.Address.Equals(address))));
+            && (IPAddress.IsLoopback(address) || lan.AllowedAddresses.Any(own => own.Address.Equals(address))));
 
     /// <summary>O navegador sempre envia Origin em POST e WebSocket; tem que ser o próprio painel.</summary>
     public static bool IsFromPanel(HttpRequest request) =>

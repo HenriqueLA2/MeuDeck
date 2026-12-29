@@ -18,7 +18,7 @@ public sealed class NetworkTests
     public async Task So_aceita_quem_esta_na_mesma_sub_rede(string remote, bool allowed)
     {
         await using var test = new TestRuntime(null, Lan("192.168.0.10"));
-        Assert.Equal(allowed, test.Runtime.Lan.IsLocal(IPAddress.Parse(remote)));
+        Assert.Equal(allowed, test.Runtime.Lan.CanConnect(IPAddress.Parse(remote)));
     }
 
     [Theory]
@@ -65,15 +65,56 @@ public sealed class NetworkTests
     }
 
     [Fact]
-    public void Falha_ao_listar_as_redes_mantem_o_que_ja_se_sabia()
+    public async Task Falha_ao_listar_as_redes_mantem_o_que_ja_se_sabia()
     {
+        await using var test = new TestRuntime();
         var fails = false;
         using var monitor = new LanMonitor(
-            () => fails ? throw new NetworkInformationException() : [Lan("192.168.0.10")], NullLogger<LanMonitor>.Instance);
+            () => fails ? throw new NetworkInformationException() : [Lan("192.168.0.10")], test.Runtime.Networks,
+            NullLogger<LanMonitor>.Instance);
         fails = true;
         monitor.Refresh();
         Assert.Single(monitor.Addresses);
     }
 
-    private static LanAddress Lan(string address, bool gateway = true) => new(IPAddress.Parse(address), 24, "Wi-Fi", gateway);
+    [Fact]
+    public async Task Fora_das_redes_permitidas_so_o_proprio_pc_conecta()
+    {
+        var cafe = new LanNetwork("cafe", "Casa"); // mesmo nome da rede de casa, de propósito
+        await using var test = new TestRuntime(null, Lan("192.168.0.10") with { Network = cafe });
+        var lan = test.Runtime.Lan;
+        var hosts = new HostPolicy(lan);
+
+        Assert.False(lan.CanConnect(IPAddress.Parse("192.168.0.77")));
+        Assert.False(hosts.IsAllowedHost("192.168.0.10"));
+        Assert.Empty(lan.AllowedAddresses);
+        Assert.True(lan.CanConnect(IPAddress.Loopback));
+
+        test.Runtime.Networks.Allow(cafe);
+        Assert.True(lan.CanConnect(IPAddress.Parse("192.168.0.77")));
+        Assert.True(hosts.IsAllowedHost("192.168.0.10"));
+
+        test.Runtime.Networks.Remove(cafe.Id);
+        Assert.False(lan.CanConnect(IPAddress.Parse("192.168.0.77")));
+    }
+
+    [Fact]
+    public async Task Rede_ainda_nao_reconhecida_conta_como_nao_permitida()
+    {
+        await using var test = new TestRuntime(null, Lan("192.168.0.10") with { Network = null });
+        Assert.False(test.Runtime.Lan.CanConnect(IPAddress.Parse("192.168.0.77")));
+    }
+
+    [Fact]
+    public async Task Permitir_uma_rede_nao_abre_a_outra_em_que_o_pc_tambem_esta()
+    {
+        var guests = new LanNetwork("visitas", "Visitas");
+        await using var test = new TestRuntime(
+            null, Lan("192.168.0.10"), Lan("10.0.0.10") with { Network = guests });
+        Assert.True(test.Runtime.Lan.CanConnect(IPAddress.Parse("192.168.0.77")));
+        Assert.False(test.Runtime.Lan.CanConnect(IPAddress.Parse("10.0.0.77")));
+    }
+
+    private static LanAddress Lan(string address, bool gateway = true) =>
+        new(IPAddress.Parse(address), 24, "Wi-Fi", gateway, TestRuntime.Home);
 }

@@ -15,7 +15,8 @@ public static class LanDiscovery
         "OpenVPN", "ZeroTier", "Tailscale", "Hamachi", "Radmin", "Bluetooth",
     ];
 
-    public static IReadOnlyList<LanAddress> GetAddresses()
+    /// <param name="identify">Diz em qual rede uma placa está; isso depende do sistema operacional.</param>
+    public static IReadOnlyList<LanAddress> GetAddresses(Func<NetworkInterface, LanNetwork?> identify)
     {
         var found = new List<(LanAddress Address, bool IsVirtual)>();
         foreach (var adapter in NetworkInterface.GetAllNetworkInterfaces())
@@ -27,11 +28,12 @@ public static class LanDiscovery
             var hasGateway = properties.GatewayAddresses.Any(gateway =>
                 gateway.Address.AddressFamily == AddressFamily.InterNetwork && !gateway.Address.Equals(IPAddress.Any));
             var isVirtual = IsVirtual(adapter.Name, adapter.Description);
+            var network = identify(adapter);
 
             found.AddRange(properties.UnicastAddresses
                 .Where(unicast => unicast.Address.AddressFamily == AddressFamily.InterNetwork)
                 .Where(unicast => LocalCertificateAuthority.CanCertify(unicast.Address))
-                .Select(unicast => (new LanAddress(unicast.Address, unicast.PrefixLength, adapter.Name, hasGateway), isVirtual)));
+                .Select(unicast => (new LanAddress(unicast.Address, unicast.PrefixLength, adapter.Name, hasGateway, network), isVirtual)));
         }
         return Rank(found);
     }

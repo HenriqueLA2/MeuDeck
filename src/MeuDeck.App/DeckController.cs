@@ -1,7 +1,9 @@
 using MeuDeck.App.Platform;
 using MeuDeck.Core;
+using MeuDeck.Core.Network;
 using MeuDeck.Core.Server;
 using Microsoft.Extensions.Logging;
+using Windows.Networking.Connectivity;
 
 namespace MeuDeck.App;
 
@@ -9,17 +11,23 @@ namespace MeuDeck.App;
 internal enum Readiness
 {
     Starting,
-    NeedsFirewall,
-    PublicNetwork,
-    NoNetwork,
     Failed,
+    NoNetwork,
+    UnknownNetwork,
+    NeedsNetworkPermission,
+    NeedsFirewall,
+    FirewallBlocksEverything,
     Ready,
 }
 
-/// <summary>Junta servidor, firewall e rede e resume a situação para a janela.</summary>
+/// <summary>
+/// Junta servidor, firewall e redes. O servidor só abre para fora do PC em uma rede permitida e com o
+/// firewall liberado; quando algo muda, a decisão é refeita.
+/// </summary>
 internal sealed class DeckController : IAsyncDisposable
 {
     private readonly ILogger _logger;
+    private readonly SemaphoreSlim _deciding = new(1, 1);
     private FirewallReport _firewall = new(null, false, "ainda não conferido");
     private bool _started;
     private string? _unexpectedProblem;
@@ -28,39 +36,70 @@ internal sealed class DeckController : IAsyncDisposable
     {
         Runtime = runtime;
         _logger = runtime.CreateLogger<DeckController>();
-        runtime.Lan.Changed += () => Changed?.Invoke();
+        runtime.Lan.Changed += () => _ = ApplyAsync();
+        runtime.Networks.Changed += () => _ = ApplyAsync();
         runtime.Pairing.Changed += () => Changed?.Invoke();
         runtime.Devices.Changed += () => Changed?.Invoke();
         runtime.Hub.PhonesChanged += () => Changed?.Invoke();
+        // Depois de receber um IP, o Windows ainda leva alguns segundos para reconhecer a rede.
+        NetworkInformation.NetworkStatusChanged += OnNetworkStatusChanged;
     }
 
     public DeckRuntime Runtime { get; }
 
     public string? Problem => _unexpectedProblem ?? Runtime.Server.Problem;
 
-    public string FirewallDetails => _firewall.Details + (_firewall.IsPublicNetwork ? "; rede marcada como pública" : "");
+    public string FirewallDetails => _firewall.Details;
+
+    /// <summary>A rede que o botão "Permitir nesta rede" vai permitir.</summary>
+    public LanNetwork? NetworkToAllow => Runtime.Lan.Addresses.Select(address => address.Network).FirstOrDefault(network => network is not null);
 
     public Readiness Readiness =>
         !_started ? Readiness.Starting
         : Problem is not null ? Readiness.Failed
-        : _firewall.IsAllowed == false ? Readiness.NeedsFirewall
         : Runtime.Lan.Addresses.Count == 0 ? Readiness.NoNetwork
-        : _firewall.IsPublicNetwork ? Readiness.PublicNetwork
+        : NetworkToAllow is null ? Readiness.UnknownNetwork
+        : Runtime.Lan.AllowedAddresses.Count == 0 ? Readiness.NeedsNetworkPermission
+        : _firewall.IsAllowed == false ? Readiness.NeedsFirewall
+        : _firewall.BlocksEverything ? Readiness.FirewallBlocksEverything
         : Readiness.Ready;
 
     public event Action? Changed;
 
-    /// <summary>
-    /// Liga o servidor primeiro só para este PC e o abre para a rede apenas com o firewall liberado.
-    /// Assim o Windows não mostra o próprio aviso, que cria uma regra ampla demais ou um bloqueio.
-    /// </summary>
-    public Task StartAsync() => Task.Run(StartSafelyAsync); // nunca depende da thread da janela
+    /// <summary>Liga o servidor ou ajusta quem pode alcançá-lo. Nunca depende da thread da janela.</summary>
+    public Task ApplyAsync() => Task.Run(ApplySafelyAsync);
 
-    private async Task StartSafelyAsync()
+    /// <summary>Permite a rede atual, se faltar, e pede ao Windows a liberação no firewall, se faltar.</summary>
+    public async Task AllowAsync()
     {
+        if (Runtime.Lan.AllowedAddresses.Count == 0 && NetworkToAllow is { } network)
+        {
+            _logger.LogInformation("Rede permitida: {Rede}.", network.Name);
+            Runtime.Networks.Allow(network);
+        }
+        var port = Runtime.Server.Port;
+        if (await Task.Run(() => Firewall.Check(port).IsAllowed == false))
+        {
+            var allowed = await Task.Run(() => Firewall.RequestPermission(port));
+            _logger.LogInformation("Pedido de liberação no firewall: {Resultado}.", allowed ? "aceito" : "recusado ou sem sucesso");
+        }
+        await ApplyAsync();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        NetworkInformation.NetworkStatusChanged -= OnNetworkStatusChanged;
+        await Runtime.DisposeAsync();
+    }
+
+    private void OnNetworkStatusChanged(object sender) => Runtime.Lan.RefreshSoon();
+
+    private async Task ApplySafelyAsync()
+    {
+        await _deciding.WaitAsync();
         try
         {
-            await StartServerAsync();
+            await DecideAsync();
             _unexpectedProblem = null;
         }
         catch (Exception ex)
@@ -69,42 +108,35 @@ internal sealed class DeckController : IAsyncDisposable
             _logger.LogError(ex, "Falha ao ligar o servidor.");
             _unexpectedProblem = $"O servidor não ligou: {ex.Message}";
         }
+        finally
+        {
+            _deciding.Release();
+        }
         _started = true;
         Changed?.Invoke();
     }
 
-    private async Task StartServerAsync()
+    /// <summary>
+    /// O servidor começa só para este PC. Abrir para a rede antes de a regra existir faria o Windows
+    /// mostrar o próprio aviso, que cria uma regra ampla demais ou um bloqueio.
+    /// </summary>
+    private async Task DecideAsync()
     {
-        await Runtime.Server.StartAsync(exposeToLan: false);
-        while (Runtime.Server.Status != ServerStatus.Failed)
+        var server = Runtime.Server;
+        if (server.Status is ServerStatus.Stopped or ServerStatus.Failed) await server.StartAsync(exposeToLan: false);
+        while (server.Status != ServerStatus.Failed)
         {
-            var port = Runtime.Server.Port;
+            var port = server.Port;
             _firewall = Firewall.Check(port);
-            _logger.LogInformation("Firewall na porta {Porta}: {Situacao}.", port, FirewallDetails);
-
-            var expose = _firewall.IsAllowed != false;
-            if (expose || Runtime.Server.Status == ServerStatus.Running) await Runtime.Server.StartAsync(expose);
+            var expose = Runtime.Lan.AllowedAddresses.Count > 0 && _firewall.IsAllowed != false;
+            if (expose != (server.Status == ServerStatus.Running))
+            {
+                _logger.LogInformation(
+                    "Servidor {Alcance}; firewall: {Situacao}.", expose ? "aberto para a rede" : "só neste PC", FirewallDetails);
+                await server.StartAsync(expose);
+            }
             // Se a porta mudou ao abrir para a rede, a regra precisa ser conferida de novo.
-            if (Runtime.Server.Port == port) return;
+            if (server.Port == port) return;
         }
     }
-
-    /// <summary>Pede ao Windows para liberar o firewall e, se der certo, abre o servidor para a rede.</summary>
-    public async Task<bool> AllowFirewallAsync()
-    {
-        var allowed = await Task.Run(() => Firewall.RequestPermission(Runtime.Server.Port));
-        _logger.LogInformation("Pedido de liberação no firewall: {Resultado}.", allowed ? "aceito" : "recusado ou sem sucesso");
-        if (allowed) await StartAsync();
-        return allowed;
-    }
-
-    /// <summary>Percebe quando a pessoa muda a rede de pública para privada nas configurações.</summary>
-    public async Task RefreshNetworkProfileAsync()
-    {
-        if (await Task.Run(Firewall.IsOnPublicNetwork) is not { } isPublic || isPublic == _firewall.IsPublicNetwork) return;
-        _firewall = _firewall with { IsPublicNetwork = isPublic };
-        Changed?.Invoke();
-    }
-
-    public ValueTask DisposeAsync() => Runtime.DisposeAsync();
 }

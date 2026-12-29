@@ -15,7 +15,7 @@ namespace MeuDeck.Core.Server;
 public enum ServerStatus
 {
     Stopped,
-    /// <summary>Só este PC alcança o servidor: falta liberar no firewall.</summary>
+    /// <summary>Só este PC alcança o servidor: falta permitir a rede ou liberar no firewall.</summary>
     LocalOnly,
     Running,
     Failed,
@@ -59,7 +59,7 @@ public sealed class DeckServer : IAsyncDisposable
     public event Action? Changed;
 
     /// <param name="exposeToLan">
-    /// Falso enquanto o firewall não estiver liberado: o servidor atende só ao próprio PC.
+    /// Falso fora das redes permitidas ou sem o firewall liberado: o servidor atende só ao próprio PC.
     /// </param>
     public async Task StartAsync(bool exposeToLan)
     {

@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using MeuDeck.Core.Security;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -122,6 +123,23 @@ public sealed class SecurityTests
         await using var second = new TestRuntime(first.Folder);
         Assert.Equal(pin, second.Runtime.Pairing.Pin);
         Assert.NotNull(second.Runtime.Devices.Authenticate(token));
+    }
+
+    [Fact]
+    public async Task Arquivo_de_versao_anterior_mantem_o_pin_e_os_celulares()
+    {
+        await using var first = new TestRuntime();
+        var pin = first.Runtime.Pairing.Pin;
+        var (_, token) = first.Runtime.Devices.Register("Meu celular");
+        var path = Path.Combine(first.Folder, "security.json");
+        var saved = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+        saved.Remove("networks"); // até a 0.2.0, o arquivo não tinha redes
+        File.WriteAllText(path, saved.ToJsonString());
+
+        await using var second = new TestRuntime(first.Folder);
+        Assert.Equal(pin, second.Runtime.Pairing.Pin);
+        Assert.NotNull(second.Runtime.Devices.Authenticate(token));
+        Assert.Empty(Directory.GetFiles(first.Folder, "security.json.damaged-*"));
     }
 
     [Fact]

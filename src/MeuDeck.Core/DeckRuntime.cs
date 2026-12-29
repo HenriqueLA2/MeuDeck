@@ -21,9 +21,10 @@ public sealed record DeckRuntimeOptions
 
     public required Func<ILoggerFactory, ISpotifyPlayer> CreateSpotifyPlayer { get; init; }
 
-    public string MachineName { get; init; } = Environment.MachineName;
+    /// <summary>Endereços do PC e as redes em que eles estão; ver <see cref="LanDiscovery"/>.</summary>
+    public required Func<IReadOnlyList<LanAddress>> DiscoverAddresses { get; init; }
 
-    public Func<IReadOnlyList<LanAddress>> DiscoverAddresses { get; init; } = LanDiscovery.GetAddresses;
+    public string MachineName { get; init; } = Environment.MachineName;
 
     public TimeProvider Time { get; init; } = TimeProvider.System;
 
@@ -53,7 +54,8 @@ public sealed class DeckRuntime : IAsyncDisposable
         Devices = new DeviceRegistry(security, options.Time);
         Pairing = new PairingService(security, Devices, options.Time, _loggers.CreateLogger<PairingService>());
 
-        Lan = new LanMonitor(options.DiscoverAddresses, _loggers.CreateLogger<LanMonitor>());
+        Networks = new NetworkPermissions(security);
+        Lan = new LanMonitor(options.DiscoverAddresses, Networks, _loggers.CreateLogger<LanMonitor>());
         Certificates = new CertificateManager(
             Path.Combine(folder, "certificates"), MachineName, options.Protector, options.Time,
             _loggers.CreateLogger<CertificateManager>());
@@ -84,6 +86,8 @@ public sealed class DeckRuntime : IAsyncDisposable
     public DeviceRegistry Devices { get; }
 
     public PairingService Pairing { get; }
+
+    public NetworkPermissions Networks { get; }
 
     public LanMonitor Lan { get; }
 

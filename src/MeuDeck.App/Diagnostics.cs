@@ -16,7 +16,8 @@ internal static class Diagnostics
             .AppendLine($"Servidor: {runtime.Server.Status}, porta {runtime.Server.Port}")
             .AppendLine($"Firewall: {controller.FirewallDetails}")
             .AppendLine("Redes: " + JoinOrNone(runtime.Lan.Addresses.Select(lan =>
-                $"{lan.AdapterName} {lan.Address}/{lan.PrefixLength}{(lan.HasGateway ? "" : " (sem roteador)")}")))
+                $"{lan.AdapterName} {lan.Address}/{lan.PrefixLength}{(lan.HasGateway ? "" : " (sem roteador)")}, "
+                + (lan.Network is null ? "não reconhecida" : runtime.Networks.IsAllowed(lan.Network) ? "permitida" : "não permitida"))))
             .AppendLine("Conectados: " + JoinOrNone(runtime.Hub.Phones.Select(phone => $"{phone.Name} ({phone.Address})")))
             .AppendLine($"Autorizados: {runtime.Devices.Devices.Count}")
             .AppendLine($"Spotify: {(runtime.Spotify.State.IsOpen ? "encontrado" : "não encontrado")}; {runtime.Spotify.Details}")

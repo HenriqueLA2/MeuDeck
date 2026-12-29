@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using MeuDeck.Core.Config;
+using MeuDeck.Core.Network;
 using Microsoft.Extensions.Logging;
 
 namespace MeuDeck.Core.Security;
@@ -9,10 +10,12 @@ namespace MeuDeck.Core.Security;
 public sealed record PairedDevice(
     string Id, string Name, string TokenHash, DateTimeOffset PairedAt, DateTimeOffset LastSeenAt);
 
+/// <param name="Networks">Opcional para aceitar arquivos de antes da versão 0.2.1.</param>
 internal sealed record SecurityState(
-    int Version, int Port, string ProtectedPin, IReadOnlyList<PairedDevice> Devices);
+    int Version, int Port, string ProtectedPin, IReadOnlyList<PairedDevice> Devices,
+    IReadOnlyList<LanNetwork>? Networks = null);
 
-/// <summary>PIN, porta e celulares autorizados, gravados em security.json.</summary>
+/// <summary>PIN, porta, celulares autorizados e redes permitidas, gravados em security.json.</summary>
 public sealed class SecurityStore
 {
     public const int DefaultPort = 8443;
@@ -44,10 +47,15 @@ public sealed class SecurityStore
 
     public IReadOnlyList<PairedDevice> Devices => _state.Devices;
 
+    public IReadOnlyList<LanNetwork> Networks => _state.Networks ?? [];
+
     public void SetPort(int port) => Update(state => state with { Port = port });
 
     public void SetDevices(Func<IReadOnlyList<PairedDevice>, IReadOnlyList<PairedDevice>> change) =>
         Update(state => state with { Devices = change(state.Devices) });
+
+    public void SetNetworks(Func<IReadOnlyList<LanNetwork>, IReadOnlyList<LanNetwork>> change) =>
+        Update(state => state with { Networks = change(state.Networks ?? []) });
 
     public string RenewPin()
     {

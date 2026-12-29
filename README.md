@@ -8,7 +8,7 @@ local. No PC, um único `.exe` na bandeja do sistema; no celular, só o navegado
 
 ## Como usar
 
-1. Abra o `MeuDeck.exe` e clique em **Liberar no firewall**. O Windows pede permissão uma vez.
+1. Abra o `MeuDeck.exe` e clique em **Permitir nesta rede**. O Windows pede permissão uma vez.
 2. No celular, no mesmo Wi-Fi, aponte a câmera para o QR code e abra o link.
 3. O Chrome avisa que a conexão não é particular. Toque em **Avançado** e no link para continuar.
 4. Digite o PIN mostrado no PC.
@@ -27,7 +27,7 @@ esteja tocando no navegador. A tecla do meio mostra a capa e o nome da música.
 | --- | --- |
 | As teclas do Spotify ficam apagadas | Abra o app do Spotify e toque uma música: antes disso o Windows não o enxerga. Se continuar, ative nas configurações dele a sobreposição das teclas de mídia. |
 | O firewall é pedido de novo | A liberação vale para o arquivo naquela pasta. Se o `.exe` mudou de lugar ou de nome, libere outra vez. |
-| A janela diz que a rede é pública | Nas propriedades da rede do Windows, escolha **Rede privada**. |
+| O celular não conecta em outro Wi-Fi | Cada rede precisa ser permitida. Com o PC nela, abra a janela do MeuDeck e clique em **Permitir nesta rede**. |
 | O celular não abre o endereço | Confira se ele está no mesmo Wi-Fi, e não em uma rede de convidados ou nos dados móveis. |
 | Android 17 com o Chrome | Nas permissões do Chrome, libere **Dispositivos por perto**. |
 | O IP do PC mudou | Leia o QR code de novo. Reservar o IP no roteador evita isso. |
@@ -35,6 +35,8 @@ esteja tocando no navegador. A tecla do meio mostra a capa e o nome da música.
 
 ## Segurança
 
+- **Só nas redes que você permitir.** Nas outras, como o Wi-Fi de um café, o servidor nem abre para fora
+  do PC. O Windows pode continuar tratando a rede como pública, que é o recomendado.
 - **Só rede local.** O firewall e o próprio servidor recusam quem não está na mesma sub-rede.
 - **PIN com bloqueio.** Depois de cinco erros, a espera entre tentativas cresce até 15 minutos. O
   celular troca o PIN por uma chave própria, que pode ser removida na janela do PC.

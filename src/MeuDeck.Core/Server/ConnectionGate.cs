@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging;
 namespace MeuDeck.Core.Server;
 
 /// <summary>
-/// Primeira barreira, antes do HTTPS: corta quem não está na rede local e manda para https:// quem
+/// Primeira barreira, antes do HTTPS: corta quem não está em uma rede permitida e manda para https:// quem
 /// digitou o endereço sem o "https" no começo.
 /// </summary>
 internal sealed class ConnectionGate(LanMonitor lan, HostPolicy hosts, ILogger<ConnectionGate> logger)
@@ -19,9 +19,9 @@ internal sealed class ConnectionGate(LanMonitor lan, HostPolicy hosts, ILogger<C
 
     public async Task HandleAsync(ConnectionContext connection, ConnectionDelegate next)
     {
-        if (connection.RemoteEndPoint is not IPEndPoint remote || !lan.IsLocal(remote.Address))
+        if (connection.RemoteEndPoint is not IPEndPoint remote || !lan.CanConnect(remote.Address))
         {
-            logger.LogWarning("Conexão recusada de fora da rede local: {Endereco}.", connection.RemoteEndPoint);
+            logger.LogWarning("Conexão recusada de fora das redes permitidas: {Endereco}.", connection.RemoteEndPoint);
             connection.Abort();
             return;
         }

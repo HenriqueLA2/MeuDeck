@@ -35,9 +35,13 @@ internal sealed class TestRuntime : IAsyncDisposable
             DiscoverAddresses = () => Addresses,
             Time = Time,
         });
+        Runtime.Networks.Allow(Home);
         // Antes de ligar o servidor, para os testes que só olham o certificado.
         Runtime.Certificates.TryCover(addresses.Select(address => address.Address));
     }
+
+    /// <summary>Rede permitida em que os endereços dos testes ficam, salvo quando o teste diz outra.</summary>
+    public static LanNetwork Home { get; } = new("casa", "Casa");
 
     public string Folder { get; }
 
