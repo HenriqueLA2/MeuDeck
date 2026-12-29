@@ -13,6 +13,7 @@ public sealed class FileLoggerProvider(string folder, TimeProvider time) : ILogg
     private readonly Queue<string> _recent = new();
     private StreamWriter? _writer;
     private DateOnly _day;
+    private bool _closed;
 
     public IReadOnlyList<string> RecentLines
     {
@@ -24,9 +25,14 @@ public sealed class FileLoggerProvider(string folder, TimeProvider time) : ILogg
 
     public ILogger CreateLogger(string categoryName) => new FileLogger(this, categoryName.Split('.')[^1]);
 
+    /// <summary>Fecha o arquivo. O que chegar depois, durante o desligamento, é ignorado.</summary>
     public void Dispose()
     {
-        lock (_gate) _writer?.Dispose();
+        lock (_gate)
+        {
+            _closed = true;
+            _writer?.Dispose();
+        }
     }
 
     private void Write(LogLevel level, string category, string message, Exception? exception)
@@ -37,6 +43,7 @@ public sealed class FileLoggerProvider(string folder, TimeProvider time) : ILogg
 
         lock (_gate)
         {
+            if (_closed) return;
             _recent.Enqueue(line);
             if (_recent.Count > LinesToKeep) _recent.Dequeue();
             try

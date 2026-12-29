@@ -102,5 +102,6 @@ public sealed class DeckRuntime : IAsyncDisposable
         Lan.Dispose();
         Certificates.Dispose();
         _loggers.Dispose();
+        _log.Dispose(); // a fábrica não fecha registros criados fora dela
     }
 }
