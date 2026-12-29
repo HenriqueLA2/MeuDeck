@@ -21,6 +21,7 @@ public sealed class DeckHub(
     private const int MaxSimultaneousPresses = 8;
 
     private readonly ConcurrentDictionary<DeckClient, byte> _clients = new();
+    private volatile bool _closing;
 
     public IReadOnlyList<ConnectedPhone> Phones =>
         [.. _clients.Keys.Select(client => new ConnectedPhone(client.Device.Id, client.Device.Name, client.Address, client.ConnectedAt))];
@@ -34,6 +35,8 @@ public sealed class DeckHub(
         _clients[client] = 0;
         // Se o acesso foi revogado entre a conferência da chave e este ponto, a revogação não achou o cliente.
         if (devices.Devices.All(known => known.Id != device.Id)) client.Close((WebSocketCloseStatus)AccessRevoked, "Acesso removido.");
+        // O mesmo vale para quem conecta no instante em que o servidor está fechando.
+        if (_closing) SayGoodbye(client);
 
         logger.LogInformation("{Nome} conectou de {Endereco}.", device.Name, address);
         devices.MarkSeen(device.Id);
@@ -84,14 +87,21 @@ public sealed class DeckHub(
             client.Close((WebSocketCloseStatus)AccessRevoked, "Acesso removido.");
     }
 
+    /// <summary>Volta a aceitar celulares depois de <see cref="CloseAllAsync"/>.</summary>
+    internal void Reopen() => _closing = false;
+
     /// <summary>Avisa os celulares que o PC está fechando, para mostrarem isso na hora.</summary>
     internal async Task CloseAllAsync(TimeSpan wait)
     {
-        foreach (var client in _clients.Keys) client.Close(WebSocketCloseStatus.EndpointUnavailable, "MeuDeck foi fechado.");
+        _closing = true;
+        foreach (var client in _clients.Keys) SayGoodbye(client);
 
         var deadline = Environment.TickCount64 + (long)wait.TotalMilliseconds;
         while (!_clients.IsEmpty && Environment.TickCount64 < deadline) await Task.Delay(20);
     }
+
+    private static void SayGoodbye(DeckClient client) =>
+        client.Close(WebSocketCloseStatus.EndpointUnavailable, "MeuDeck foi fechado.");
 
     private async Task PressAsync(DeckClient client, ClientMessage message)
     {

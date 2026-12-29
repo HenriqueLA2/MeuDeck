@@ -67,6 +67,7 @@ public sealed class DeckServer : IAsyncDisposable
         try
         {
             await StopCoreAsync();
+            _hub.Reopen();
             Problem = null;
             if (_certificates.TryCover(_lan.Addresses.Select(address => address.Address)))
                 _app = await StartOnFreePortAsync(exposeToLan ? IPAddress.Any : IPAddress.Loopback);
