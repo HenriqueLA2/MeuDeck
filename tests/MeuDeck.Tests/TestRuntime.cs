@@ -4,6 +4,7 @@ using System.Security.Cryptography.X509Certificates;
 using MeuDeck.Core;
 using MeuDeck.Core.Actions;
 using MeuDeck.Core.Network;
+using MeuDeck.Core.Obs;
 using MeuDeck.Core.Config;
 using MeuDeck.Core.Security;
 using MeuDeck.Core.Spotify;
@@ -32,6 +33,8 @@ internal sealed class TestRuntime : IAsyncDisposable
             Protector = protector,
             Notifier = Notifier,
             CreateSpotifyPlayer = _ => Spotify,
+            ReadObsSettings = () => ObsSettings,
+            ObsRetryDelay = TimeSpan.FromMilliseconds(100),
             DiscoverAddresses = () => Addresses,
             Time = Time,
         });
@@ -52,6 +55,8 @@ internal sealed class TestRuntime : IAsyncDisposable
     public RecordingNotifier Notifier { get; } = new();
 
     public FakeSpotify Spotify { get; } = new();
+
+    public ObsSettings ObsSettings { get; set; } = new ObsSettings.NotFound();
 
     public DeckRuntime Runtime { get; }
 

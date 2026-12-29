@@ -12,6 +12,7 @@ internal static class DeckJson
         WriteIndented = true,
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         AllowTrailingCommas = true,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         ReadCommentHandling = JsonCommentHandling.Skip,
         // Campo ausente ou nulo vira erro de leitura, em vez de um null escondido no objeto.
         RespectNullableAnnotations = true,

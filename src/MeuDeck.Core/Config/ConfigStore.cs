@@ -20,13 +20,22 @@ public sealed class ConfigStore
 
     public event Action<DeckConfig>? Changed;
 
-    public void Save(DeckConfig config)
+    public void Save(DeckConfig config) => Update(_ => config);
+
+    /// <summary>
+    /// Altera a partir do que está valendo, sem o risco de duas mudanças simultâneas se atropelarem.
+    /// Devolver a mesma configuração não grava nada.
+    /// </summary>
+    public void Update(Func<DeckConfig, DeckConfig> change)
     {
+        DeckConfig updated;
         lock (_gate)
         {
-            _file.Save(config);
-            Current = config;
+            updated = change(Current);
+            if (ReferenceEquals(updated, Current)) return;
+            _file.Save(updated);
+            Current = updated;
         }
-        Changed?.Invoke(config);
+        Changed?.Invoke(updated);
     }
 }

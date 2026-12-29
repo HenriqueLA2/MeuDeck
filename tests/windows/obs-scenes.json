@@ -1,0 +1,14 @@
+{
+  "name": "Teste",
+  "current_scene": "Jogo",
+  "current_program_scene": "Jogo",
+  "current_transition": "Cut",
+  "transition_duration": 50,
+  "scene_order": [{ "name": "Início" }, { "name": "Jogo" }, { "name": "Câmera" }, { "name": "Intervalo" }],
+  "sources": [
+    { "id": "scene", "name": "Início", "versioned_id": "scene", "settings": { "id_counter": 0, "items": [] } },
+    { "id": "scene", "name": "Jogo", "versioned_id": "scene", "settings": { "id_counter": 0, "items": [] } },
+    { "id": "scene", "name": "Câmera", "versioned_id": "scene", "settings": { "id_counter": 0, "items": [] } },
+    { "id": "scene", "name": "Intervalo", "versioned_id": "scene", "settings": { "id_counter": 0, "items": [] } }
+  ]
+}

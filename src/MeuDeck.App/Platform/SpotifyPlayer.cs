@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using MeuDeck.Core.Config;
 using MeuDeck.Core.Spotify;
 using Microsoft.Extensions.Logging;
@@ -15,7 +14,7 @@ internal sealed class SpotifyPlayer : ISpotifyPlayer, IDisposable
 {
     // Uma troca de música gera uma rajada de avisos; lê tudo uma vez, quando ela termina.
     private static readonly TimeSpan SettleTime = TimeSpan.FromMilliseconds(120);
-    private static readonly TimeSpan RetryTime = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan RetryTime = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan ReadTimeout = TimeSpan.FromSeconds(3);
 
     private readonly ILogger _logger;
@@ -136,8 +135,8 @@ internal sealed class SpotifyPlayer : ISpotifyPlayer, IDisposable
         _session = session;
         if (previous is not null)
         {
-            IgnoreIfGone(() => previous.PlaybackInfoChanged -= OnPlaybackChanged);
-            IgnoreIfGone(() => previous.MediaPropertiesChanged -= OnMediaChanged);
+            WinApi.Try(() => previous.PlaybackInfoChanged -= OnPlaybackChanged);
+            WinApi.Try(() => previous.MediaPropertiesChanged -= OnMediaChanged);
         }
         if (session is not null)
         {
@@ -149,20 +148,8 @@ internal sealed class SpotifyPlayer : ISpotifyPlayer, IDisposable
     private void Disconnect()
     {
         Attach(null);
-        if (_manager is { } manager) IgnoreIfGone(() => manager.SessionsChanged -= OnSessionsChanged);
+        if (_manager is { } manager) WinApi.Try(() => manager.SessionsChanged -= OnSessionsChanged);
         _manager = null;
-    }
-
-    /// <summary>Deixar de ouvir um app que já fechou pode falhar, e tudo bem: não há mais o que ouvir.</summary>
-    private static void IgnoreIfGone(Action unsubscribe)
-    {
-        try
-        {
-            unsubscribe();
-        }
-        catch (COMException)
-        {
-        }
     }
 
     private void Publish(SpotifyState state)

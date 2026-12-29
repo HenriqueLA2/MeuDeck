@@ -15,5 +15,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\MeuDeck.Core\MeuDeck.Core.csproj" />
+    <!-- O mesmo OBS de mentira serve aos testes e ao servidor de desenvolvimento. -->
+    <Compile Include="..\MeuDeck.DevHost\FakeObs.cs" Link="FakeObs.cs" />
   </ItemGroup>
 </Project>

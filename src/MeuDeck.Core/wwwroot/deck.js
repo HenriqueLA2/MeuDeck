@@ -4,6 +4,8 @@ import { Key } from './key.js';
 
 const TOAST_TIME = 3500;
 const HELP_AFTER = 12000;
+/** Sobras menores que isto são arredondamento, e não teclas escondidas. */
+const HIDDEN_KEYS = 8;
 
 const OFFLINE_TEXT = {
   'no-wifi': 'O celular está sem Wi-Fi.',
@@ -38,6 +40,7 @@ export class Deck {
         h('button', { class: 'command', type: 'button', 'aria-label': 'Ajustes', onclick: onOpenSettings }, icon('settings'))),
       this.#toast);
     new ResizeObserver(() => this.#fillSlots()).observe(this.#grid);
+    this.#grid.addEventListener('scroll', () => this.#markHiddenKeys(), { passive: true });
   }
 
   setLayout(pages) {
@@ -45,9 +48,17 @@ export class Deck {
     const signature = JSON.stringify(pages);
     if (signature === this.#signature) return;
     this.#signature = signature;
+    // Só mexe nas teclas que mudaram: tirar as outras da página, mesmo para pôr de volta, faria todas
+    // acenderem de novo a cada cena nova no OBS.
+    const current = new Map(this.#keys.map((key) => [JSON.stringify(key.button), key]));
     this.#keys = pages.flatMap((page) => page.buttons)
-      .map((button, order) => new Key(button, order, (pressed) => this.#press(pressed)));
-    this.#grid.replaceChildren(...this.#keys.map((key) => key.element));
+      .map((button) => current.get(JSON.stringify(button)) ?? new Key(button, (pressed) => this.#press(pressed)));
+    for (const key of current.values()) if (!this.#keys.includes(key)) key.element.remove();
+    this.#keys.forEach((key, order) => {
+      key.element.style.setProperty('--order', order);
+      const occupant = this.#grid.children[order] ?? null;
+      if (occupant !== key.element) this.#grid.insertBefore(key.element, occupant);
+    });
     this.#applyLive();
     this.#fillSlots();
   }
@@ -121,11 +132,17 @@ export class Deck {
     if (!rowHeight) return;
     const columns = style.gridTemplateColumns.split(' ').length;
     const rows = Math.max(
-      Math.floor((this.#grid.clientHeight + gap + 1) / rowHeight),
+      Math.floor((this.#grid.clientHeight - parseFloat(style.paddingTop) * 2 + gap + 1) / rowHeight),
       Math.ceil(this.#keys.length / columns));
     const wanted = Math.max(0, rows * columns - this.#keys.length);
     const slots = [...this.#grid.querySelectorAll('.slot')];
     slots.slice(wanted).forEach((slot) => slot.remove());
     for (let i = slots.length; i < wanted; i++) this.#grid.append(h('span', { class: 'slot' }));
+    this.#markHiddenKeys();
+  }
+
+  #markHiddenKeys() {
+    const { scrollHeight, clientHeight, scrollTop } = this.#grid;
+    this.#grid.toggleAttribute('data-more', scrollHeight - clientHeight - scrollTop > HIDDEN_KEYS);
   }
 }

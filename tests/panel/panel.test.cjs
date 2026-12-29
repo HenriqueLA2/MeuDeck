@@ -193,6 +193,57 @@ describe('painel no celular', { concurrency: false }, () => {
     await page.waitForSelector('.key[data-idle][aria-label="Tocar"]:not([data-image])');
   });
 
+  it('destaca a cena do OBS que está no ar, trocada pelo celular ou pelo PC', async () => {
+    const onAir = (scene) => page.waitForFunction((name) => {
+      const active = [...document.querySelectorAll('.key[aria-pressed="true"]')];
+      return active.length === 1 && active[0].getAttribute('aria-label') === name;
+    }, scene);
+    await pair(page, pc);
+    await pc.command('obs-open', 'obs');
+    await onAir('Início');
+
+    await page.tap('.key[aria-label="Jogo"]');
+    await onAir('Jogo');
+    await pc.command('obs-switch', 'obs');
+    await onAir('Câmera');
+
+    await pc.command('obs-close', 'obs');
+    await page.waitForFunction(() => document.querySelectorAll('.key[aria-pressed]').length === 0);
+    await page.tap('.key[aria-label="Jogo"]');
+    await page.waitForFunction(() => document.querySelector('.toast').textContent === 'O OBS está fechado no PC.');
+  });
+
+  it('acende só as teclas das cenas novas, sem redesenhar as outras', async () => {
+    await pair(page, pc);
+    await pc.command('spotify-open', 'spotify');
+    await page.waitForSelector('.key[data-image]');
+    await page.waitForTimeout(800); // as teclas terminam de acender
+    await page.evaluate(() => {
+      window.lit = [];
+      document.querySelector('.key[data-image]').dataset.original = '';
+      document.addEventListener('animationstart', ({ target }) => window.lit.push(target.getAttribute('aria-label')));
+    });
+    await pc.command('obs-open', 'obs');
+    await page.waitForFunction(() => window.lit.includes('Câmera'));
+    await page.waitForTimeout(300);
+    assert.deepEqual(await page.evaluate(() => window.lit), ['Início', 'Jogo', 'Câmera']);
+    assert.equal(await page.locator('.key[data-image][data-original]').count(), 1);
+  });
+
+  it('avisa que há teclas escondidas embaixo só enquanto houver', async () => {
+    const isSignOn = (on) => page.waitForFunction((fade) =>
+      getComputedStyle(document.querySelector('.grid')).getPropertyValue('--fade') === fade, on ? '72px' : '0px');
+    await pair(page, pc);
+    await pc.command('obs-open', 'obs');
+    await page.waitForSelector('.key[aria-label="Jogo"]');
+    await isSignOn(false);
+
+    await page.setViewportSize({ width: 330, height: 250 });
+    await isSignOn(true);
+    await page.$eval('.grid', (grid) => { grid.scrollTop = grid.scrollHeight; });
+    await isSignOn(false);
+  });
+
   it('oferece o certificado para baixar no modo rápido', async () => {
     await pair(page, pc);
     await page.tap('[aria-label="Ajustes"]');

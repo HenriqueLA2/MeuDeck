@@ -2,16 +2,19 @@ using System.Text.Json;
 using MeuDeck.Core;
 using MeuDeck.Core.Actions;
 using MeuDeck.Core.Network;
+using MeuDeck.Core.Obs;
 using MeuDeck.Core.Security;
 using MeuDeck.DevHost;
 using Microsoft.Extensions.Logging;
 
 // Servidor do MeuDeck sem a parte do Windows, para desenvolver e testar o painel em qualquer sistema.
-//   dotnet run --project tests/MeuDeck.DevHost -- [pasta de dados]
+//   dotnet run --project tests/MeuDeck.DevHost -- [pasta de dados] [pasta do OBS]
 // Cada linha da saída é um evento em JSON; comandos entram pela entrada padrão.
 
 var folder = args.FirstOrDefault() ?? Path.Combine(Path.GetTempPath(), "meudeck-dev");
+var obsFolder = args.ElementAtOrDefault(1); // sem ela, nenhum OBS de verdade é tocado
 var spotify = new DevSpotify();
+var fakeObs = new FakeObs();
 var network = new LanNetwork("dev", "Rede de desenvolvimento");
 await using var runtime = new DeckRuntime(new DeckRuntimeOptions
 {
@@ -21,10 +24,15 @@ await using var runtime = new DeckRuntime(new DeckRuntimeOptions
     Protector = new NoProtection(),
     Notifier = new ConsoleNotifier(),
     CreateSpotifyPlayer = _ => spotify,
+    ReadObsSettings = () =>
+        fakeObs.Port > 0 ? new ObsSettings.Ready(fakeObs.Port, "segredo")
+        : obsFolder is not null ? ObsSettings.Read(obsFolder)
+        : new ObsSettings.NotFound(),
     ConfigureLogging = logging => logging.AddFilter("Microsoft", LogLevel.Warning),
 });
 
 runtime.Networks.Allow(network);
+runtime.Obs.StateChanged += () => Print("obs", $"{runtime.Obs.State.Status}; no ar: {runtime.Obs.State.ActiveScene}");
 runtime.Hub.PhonesChanged += () => Print("phones", string.Join("; ", runtime.Hub.Phones.Select(phone => $"{phone.Name} ({phone.Address})")));
 await StartAsync();
 
@@ -38,6 +46,9 @@ while (Console.ReadLine() is { } command)
         case "new-pin": runtime.Pairing.RenewPin(); Print("pin", runtime.Pairing.Pin); break;
         case "spotify-open": spotify.Open(); Print("spotify", "open"); break;
         case "spotify-close": spotify.Close(); Print("spotify", "closed"); break;
+        case "obs-open": await fakeObs.OpenAsync(); runtime.Obs.Reconnect(); break;
+        case "obs-close": await fakeObs.CloseAsync(); break;
+        case "obs-switch": await fakeObs.SwitchAsync("Câmera"); break;
         case "exit": return;
     }
 }

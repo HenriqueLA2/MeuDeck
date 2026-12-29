@@ -11,13 +11,13 @@ export class Key {
   #shape = null;
   #image = null;
 
-  constructor(button, order, onPress) {
+  constructor(button, onPress) {
     this.button = button;
     this.#onPress = onPress;
-    this.element = h('button', { class: 'key', type: 'button', onclick: () => this.#press() }, this.#icon, this.#name);
+    this.element = h('button', { class: 'key', type: 'button', onclick: () => this.#press() },
+      this.#icon, this.#name, h('span', { class: 'tally' }));
     this.element.style.setProperty('--color', button.color);
     this.element.style.setProperty('--ink', readableInk(button.color));
-    this.element.style.setProperty('--order', order);
     this.setLive();
   }
 
@@ -26,6 +26,9 @@ export class Key {
     this.#name.textContent = live.name ?? this.button.name;
     this.element.setAttribute('aria-label', live.name ? `${this.button.name}: ${live.name}` : this.button.name);
     this.element.toggleAttribute('data-idle', live.available === false);
+    // Só existe em botões de um grupo, como as cenas do OBS: diz qual é a atual.
+    if (live.active == null) this.element.removeAttribute('aria-pressed');
+    else this.element.setAttribute('aria-pressed', live.active);
     this.#setIcon(live.icon ?? this.button.icon);
     this.#setImage(live.image ?? null);
   }

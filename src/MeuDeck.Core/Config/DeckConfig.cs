@@ -3,10 +3,11 @@ using System.Text.Json.Serialization;
 namespace MeuDeck.Core.Config;
 
 /// <summary>Conteúdo do config.json: as páginas e os botões do painel.</summary>
-public sealed record DeckConfig(int Version, IReadOnlyList<DeckPage> Pages)
+/// <param name="KnownScenes">Cenas do OBS que já ganharam um botão, mesmo que ele tenha sido excluído depois.</param>
+public sealed record DeckConfig(int Version, IReadOnlyList<DeckPage> Pages, IReadOnlyList<string>? KnownScenes = null)
 {
     /// <summary>Aumenta quando o app ganha botões prontos ou muda o formato; ver <see cref="ConfigUpgrade"/>.</summary>
-    public const int CurrentVersion = 2;
+    public const int CurrentVersion = 3;
 
     public DeckButton? FindButton(string id) =>
         Pages.SelectMany(page => page.Buttons).FirstOrDefault(button => button.Id == id);
@@ -26,6 +27,7 @@ public sealed record DeckButton(string Id, string Name, string Icon, string Colo
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
 [JsonDerivedType(typeof(TestAction), "test")]
 [JsonDerivedType(typeof(SpotifyAction), "spotify")]
+[JsonDerivedType(typeof(ObsSceneAction), "obsScene")]
 public abstract record DeckAction;
 
 /// <summary>Mostra uma notificação no PC, para conferir se a conexão funciona.</summary>
@@ -33,6 +35,10 @@ public sealed record TestAction : DeckAction;
 
 /// <summary>Controla o aplicativo do Spotify, e nenhum outro.</summary>
 public sealed record SpotifyAction(SpotifyCommand Command) : DeckAction;
+
+/// <summary>Coloca uma cena do OBS no ar.</summary>
+/// <param name="SceneId">Identificador da cena, quando a versão do OBS informa.</param>
+public sealed record ObsSceneAction(string Scene, string? SceneId = null) : DeckAction;
 
 public enum SpotifyCommand
 {

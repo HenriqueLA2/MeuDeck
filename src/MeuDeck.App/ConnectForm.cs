@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using MeuDeck.Core.Config;
 using MeuDeck.Core.Network;
+using MeuDeck.Core.Obs;
 using MeuDeck.Core.Security;
 
 namespace MeuDeck.App;
@@ -10,6 +11,7 @@ namespace MeuDeck.App;
 internal sealed class ConnectForm : Form
 {
     private const int TextWidth = 330;
+    private const int NameWidth = 170;
 
     private readonly DeckController _controller;
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 1000 };
@@ -26,6 +28,9 @@ internal sealed class ConnectForm : Form
     private readonly Button _fix = new() { AutoSize = true, Padding = new Padding(10, 4, 10, 4), Margin = new Padding(0, 8, 0, 0), Visible = false };
     private readonly TableLayoutPanel _phones = CreateList();
     private readonly Label _lastPress = CreateText();
+    private readonly Label _obsTitle = CreateHeading("OBS Studio");
+    private readonly Label _obs = CreateText();
+    private readonly LinkLabel _configureObs = CreateLink("Configurar OBS");
     private readonly Label _networksTitle = CreateHeading("Redes permitidas");
     private readonly TableLayoutPanel _networks = CreateList();
 
@@ -48,6 +53,8 @@ internal sealed class ConnectForm : Form
 
         _copyAddress.LinkClicked += (_, _) => SafeClipboard.TryCopy(CurrentUrl!);
         _renewPin.LinkClicked += (_, _) => _controller.Runtime.Pairing.RenewPin();
+        // Depois do clique: abrir aqui dentro travaria um leitor de tela até a outra janela fechar.
+        _configureObs.LinkClicked += (_, _) => BeginInvoke(() => ObsForm.Edit(_controller.Runtime.ObsConfiguration, icon));
         _addresses.SelectedIndexChanged += (_, _) => RefreshView();
         _fix.Click += async (_, _) => await FixAsync();
         _timer.Tick += (_, _) =>
@@ -101,6 +108,7 @@ internal sealed class ConnectForm : Form
         var pin = _controller.Runtime.Pairing.Pin;
         _pin.Text = $"{pin[..3]} {pin[3..]}";
         ShowPhones();
+        ShowObs();
         ShowNetworks();
     }
 
@@ -187,6 +195,23 @@ internal sealed class ConnectForm : Form
             : new ListItem(device.Id, device.Name, "visto em " + FormatDate(device.LastSeenAt), IsActive: false))], devices.Revoke);
     }
 
+    /// <summary>Quem não usa o OBS não precisa ver nada sobre ele.</summary>
+    private void ShowObs()
+    {
+        var state = _controller.Runtime.Obs.State;
+        (_obs.ForeColor, _obs.Text) = state.Status switch
+        {
+            ObsStatus.Connected => (Theme.Success, $"Conectado. No ar: {state.ActiveScene}."),
+            ObsStatus.Closed => (ForeColor, "Fechado. O MeuDeck conecta sozinho quando você abrir."),
+            ObsStatus.ServerDisabled => (Theme.Caution,
+                "Falta ligar o servidor do OBS. Nele, abra Ferramentas, Configurações do servidor WebSocket, "
+                + "marque \"Ativar servidor WebSocket\" e clique em OK."),
+            ObsStatus.WrongPassword => (Theme.Caution, "O OBS recusou a senha. Confira em \"Configurar OBS\"."),
+            _ => (ForeColor, ""),
+        };
+        _obsTitle.Visible = _obs.Visible = _configureObs.Visible = state.Status != ObsStatus.NotFound;
+    }
+
     private void ShowNetworks()
     {
         var networks = _controller.Runtime.Networks;
@@ -217,16 +242,16 @@ internal sealed class ConnectForm : Form
             var link = CreateLink("Remover");
             link.AccessibleName = $"Remover {item.Name}";
             link.LinkClicked += (_, _) => remove(item.Id);
-            list.Controls.Add(Place(CreateText(item.Name)), 0, row);
+            list.Controls.Add(Place(CreateText(item.Name), NameWidth), 0, row);
             list.Controls.Add(Place(situation), 1, row);
             list.Controls.Add(Place(link), 2, row);
         }
         list.ResumeLayout();
 
-        Control Place(Control control)
+        Control Place(Control control, int width = TextWidth)
         {
             control.Margin = cell;
-            control.MaximumSize = new Size(LogicalToDeviceUnits(TextWidth), 0);
+            control.MaximumSize = new Size(LogicalToDeviceUnits(width), 0);
             return control;
         }
     }
@@ -255,20 +280,32 @@ internal sealed class ConnectForm : Form
         right.Controls.AddRange([_pin, _renewPin]);
         _renewPin.Margin = new Padding(20, 0, 0, 0);
 
-        var bottom = CreateColumn();
-        bottom.Margin = new Padding(0, 18, 0, 0);
-        _status.MaximumSize = new Size(620, 0);
+        var status = CreateColumn();
+        status.Margin = new Padding(0, 14, 0, 0);
+        _status.MaximumSize = new Size(650, 0);
         _status.Font = new Font("Segoe UI Semibold", 10.5f);
-        _lastPress.MaximumSize = new Size(620, 0);
+        status.Controls.AddRange([_status, _fix]);
+
+        // Lado a lado, para a janela caber também em notebooks com a tela ampliada.
+        var phones = CreateColumn();
+        phones.Margin = new Padding(0, 0, 24, 0);
         _lastPress.Margin = new Padding(0, 10, 0, 0);
-        bottom.Controls.AddRange(
-            [_status, _fix, CreateHeading("Celulares autorizados"), _phones, _lastPress, _networksTitle, _networks]);
+        phones.Controls.AddRange([CreateHeading("Celulares autorizados"), _phones, _lastPress]);
+        var others = CreateColumn();
+        _obs.Margin = new Padding(0, 8, 0, 4);
+        _obs.MaximumSize = new Size(290, 0);
+        others.Controls.AddRange([_obsTitle, _obs, _configureObs, _networksTitle, _networks]);
+        var details = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, Margin = Padding.Empty };
+        details.Controls.Add(phones, 0, 0);
+        details.Controls.Add(others, 1, 0);
 
         var layout = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, Dock = DockStyle.Fill };
         layout.Controls.Add(left, 0, 0);
         layout.Controls.Add(right, 1, 0);
-        layout.Controls.Add(bottom, 0, 1);
-        layout.SetColumnSpan(bottom, 2);
+        layout.Controls.Add(status, 0, 1);
+        layout.Controls.Add(details, 0, 2);
+        layout.SetColumnSpan(status, 2);
+        layout.SetColumnSpan(details, 2);
         return layout;
     }
 

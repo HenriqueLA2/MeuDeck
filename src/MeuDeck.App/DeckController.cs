@@ -41,8 +41,11 @@ internal sealed class DeckController : IAsyncDisposable
         runtime.Pairing.Changed += () => Changed?.Invoke();
         runtime.Devices.Changed += () => Changed?.Invoke();
         runtime.Hub.PhonesChanged += () => Changed?.Invoke();
-        // Depois de receber um IP, o Windows ainda leva alguns segundos para reconhecer a rede.
-        NetworkInformation.NetworkStatusChanged += OnNetworkStatusChanged;
+        runtime.Obs.StateChanged += () => Changed?.Invoke();
+        // Depois de receber um IP, o Windows ainda leva alguns segundos para reconhecer a rede. Sem este
+        // aviso, resta a releitura que a janela faz enquanto espera.
+        if (!WinApi.Try(() => NetworkInformation.NetworkStatusChanged += OnNetworkStatusChanged))
+            _logger.LogWarning("O Windows não vai avisar sobre mudanças de rede.");
     }
 
     public DeckRuntime Runtime { get; }
@@ -88,7 +91,7 @@ internal sealed class DeckController : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        NetworkInformation.NetworkStatusChanged -= OnNetworkStatusChanged;
+        WinApi.Try(() => NetworkInformation.NetworkStatusChanged -= OnNetworkStatusChanged);
         await Runtime.DisposeAsync();
     }
 

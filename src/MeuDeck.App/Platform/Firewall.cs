@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
 using Windows.Win32.NetworkManagement.WindowsFirewall;
 
@@ -47,7 +46,7 @@ internal static class Firewall
             var covered = rules
                 .Where(rule => rule.Action == NET_FW_ACTION.NET_FW_ACTION_ALLOW
                     && rule.Protocol is Tcp or AnyProtocol
-                    && CoversPort(ComText.Take(rule.LocalPorts), port))
+                    && CoversPort(WinApi.Take(rule.LocalPorts), port))
                 .Aggregate(0, (profiles, rule) => profiles | rule.Profiles);
             var isAllowed = Profiles.All(profile => (covered & (int)profile) != 0 || !policy.get_FirewallEnabled(profile));
             var blocksEverything = Profiles.Any(profile =>
@@ -57,7 +56,7 @@ internal static class Firewall
             if (blocksEverything) details += "; o Windows está bloqueando todas as conexões de entrada";
             return new FirewallReport(isAllowed && !isBlocked, blocksEverything, details);
         }
-        catch (Exception ex) when (ex is COMException or NotImplementedException or InvalidCastException)
+        catch (Exception ex) when (WinApi.IsFailure(ex))
         {
             return new FirewallReport(null, false, $"não foi possível conferir ({ex.Message.Trim()})");
         }
@@ -101,7 +100,7 @@ internal static class Firewall
             AddRule(policy, port);
             return 0;
         }
-        catch (COMException ex)
+        catch (Exception ex) when (WinApi.IsFailure(ex))
         {
             return ex.HResult;
         }
@@ -122,14 +121,14 @@ internal static class Firewall
     private static void AddRule(INetFwPolicy2 policy, int port)
     {
         var rule = (INetFwRule)new NetFwRule();
-        ComText.Give(RuleName, value => rule.Name = value);
-        ComText.Give(
+        WinApi.Give(RuleName, value => rule.Name = value);
+        WinApi.Give(
             "Permite que o celular, na mesma rede local, abra o painel. O MeuDeck só atende nas redes permitidas nele.",
             value => rule.Description = value);
-        ComText.Give(Executable, value => rule.ApplicationName = value);
+        WinApi.Give(Executable, value => rule.ApplicationName = value);
         rule.Protocol = Tcp; // precisa vir antes das portas
-        ComText.Give(port.ToString(), value => rule.LocalPorts = value);
-        ComText.Give(SameSubnet, value => rule.RemoteAddresses = value);
+        WinApi.Give(port.ToString(), value => rule.LocalPorts = value);
+        WinApi.Give(SameSubnet, value => rule.RemoteAddresses = value);
         rule.Direction = NET_FW_RULE_DIRECTION.NET_FW_RULE_DIR_IN;
         rule.Action = NET_FW_ACTION.NET_FW_ACTION_ALLOW;
         rule.Profiles = Profiles.Aggregate(0, (all, profile) => all | (int)profile);
@@ -139,15 +138,15 @@ internal static class Firewall
 
     private static void RemoveOldRules(INetFwPolicy2 policy)
     {
-        var count = AllRules(policy).Count(rule => ComText.Take(rule.Name) == RuleName);
-        for (; count > 0; count--) ComText.Give(RuleName, policy.Rules.Remove);
+        var count = AllRules(policy).Count(rule => WinApi.Take(rule.Name) == RuleName);
+        for (; count > 0; count--) WinApi.Give(RuleName, policy.Rules.Remove);
     }
 
     private static IEnumerable<INetFwRule> RulesForThisApp(INetFwPolicy2 policy) =>
         AllRules(policy).Where(rule =>
             rule.Enabled
             && rule.Direction == NET_FW_RULE_DIRECTION.NET_FW_RULE_DIR_IN
-            && ComText.Take(rule.ApplicationName) is { } path
+            && WinApi.Take(rule.ApplicationName) is { } path
             && string.Equals(Environment.ExpandEnvironmentVariables(path), Executable, StringComparison.OrdinalIgnoreCase));
 
     private static IEnumerable<INetFwRule> AllRules(INetFwPolicy2 policy)

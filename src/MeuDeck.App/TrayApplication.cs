@@ -2,6 +2,7 @@ using System.Diagnostics;
 using MeuDeck.App.Platform;
 using MeuDeck.Core;
 using MeuDeck.Core.Actions;
+using MeuDeck.Core.Obs;
 
 namespace MeuDeck.App;
 
@@ -28,6 +29,8 @@ internal sealed class TrayApplication : ApplicationContext, IDesktopNotifier
             DiscoverAddresses = WindowsNetworks.GetAddresses,
             Notifier = this,
             CreateSpotifyPlayer = loggers => new SpotifyPlayer(loggers),
+            ReadObsSettings = () => ObsSettings.Read(
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "obs-studio")),
         }));
         _form = new ConnectForm(_controller, _icon);
         _ = _form.Handle; // cria a janela agora, para os avisos de outras threads terem a quem se dirigir
@@ -84,6 +87,7 @@ internal sealed class TrayApplication : ApplicationContext, IDesktopNotifier
                 open,
                 _phonesInfo,
                 new ToolStripSeparator(),
+                new ToolStripMenuItem("Configurar OBS", null, (_, _) => ObsForm.Edit(_controller.Runtime.ObsConfiguration, _icon)),
                 new ToolStripMenuItem("Copiar diagnóstico", null, (_, _) => CopyDiagnostics()),
                 new ToolStripMenuItem("Salvar certificado para o celular", null, (_, _) => SaveCertificate()),
                 new ToolStripMenuItem("Abrir pasta de dados", null, (_, _) => OpenDataFolder()),

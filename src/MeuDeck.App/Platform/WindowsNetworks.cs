@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using MeuDeck.Core.Network;
 using Windows.Win32.Networking.NetworkListManager;
 
@@ -33,10 +32,10 @@ internal static class WindowsNetworks
 
                 var network = item[0].GetNetwork();
                 var id = network.GetNetworkId().ToString();
-                networks[item[0].GetAdapterId()] = new LanNetwork(id, ComText.Take(network.GetName()) ?? id);
+                networks[item[0].GetAdapterId()] = new LanNetwork(id, WinApi.Take(network.GetName()) ?? id);
             }
         }
-        catch (COMException)
+        catch (Exception ex) when (WinApi.IsFailure(ex))
         {
             return networks;
         }

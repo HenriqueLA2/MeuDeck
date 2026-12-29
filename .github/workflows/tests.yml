@@ -13,6 +13,21 @@ env:
   DOTNET_CLI_TELEMETRY_OPTOUT: true
 
 jobs:
+  core:
+    name: Núcleo (${{ matrix.system }})
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet test tests/MeuDeck.Tests
+
   panel:
     name: Painel em um celular simulado
     runs-on: ubuntu-latest
@@ -22,7 +37,6 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
-      - run: dotnet test tests/MeuDeck.Tests
       - run: dotnet build tests/MeuDeck.DevHost
       - run: npm ci
         working-directory: tests/panel
@@ -40,17 +54,28 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
-      - run: dotnet test tests/MeuDeck.Tests
-      - run: dotnet publish src/MeuDeck.App -c Release -o out
-      - run: dotnet publish src/MeuDeck.App -c Release -o out/other-version -p:Version=0.0.1
-      - run: dotnet publish tests/MeuDeck.FakePlayer -c Release -o out/players
-      - run: npm ci
-        working-directory: tests/panel
+      - name: Publica o app e instala o que o teste usa
+        shell: pwsh
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          # Instalar não depende de compilar, e é o que mais demora: vai em paralelo.
+          $installs = 'choco install obs-studio --yes --no-progress', 'npm ci --prefix tests/panel' | ForEach-Object {
+            Start-ThreadJob -ArgumentList $_, $PWD {
+              param($command, $folder)
+              $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true
+              Set-Location $folder
+              Invoke-Expression $command
+            }
+          }
+          dotnet publish src/MeuDeck.App -c Release -o out
+          dotnet publish src/MeuDeck.App -c Release -o out/other-version -p:Version=0.0.1
+          dotnet publish tests/MeuDeck.FakePlayer -c Release -o out/players
+          $installs | Receive-Job -Wait -AutoRemoveJob
       - run: >
           ./tests/windows/smoke.ps1 -Exe out/MeuDeck.exe -OtherVersion out/other-version/MeuDeck.exe
-          -Players out/players -Output smoke
+          -Players out/players -Obs 'C:/Program Files/obs-studio/bin/64bit/obs64.exe' -Output smoke
         shell: pwsh
       - uses: actions/upload-artifact@v6
         if: always()

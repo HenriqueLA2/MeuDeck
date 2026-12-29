@@ -3,6 +3,7 @@ using MeuDeck.Core.Certificates;
 using MeuDeck.Core.Config;
 using MeuDeck.Core.Logging;
 using MeuDeck.Core.Network;
+using MeuDeck.Core.Obs;
 using MeuDeck.Core.Security;
 using MeuDeck.Core.Server;
 using MeuDeck.Core.Spotify;
@@ -20,6 +21,12 @@ public sealed record DeckRuntimeOptions
     public required IDesktopNotifier Notifier { get; init; }
 
     public required Func<ILoggerFactory, ISpotifyPlayer> CreateSpotifyPlayer { get; init; }
+
+    /// <summary>Como falar com o OBS deste PC; ver <see cref="ObsSettings.Read"/>.</summary>
+    public required Func<ObsSettings> ReadObsSettings { get; init; }
+
+    /// <summary>De quanto em quanto tempo procurar o OBS enquanto ele não responde.</summary>
+    public TimeSpan ObsRetryDelay { get; init; } = TimeSpan.FromSeconds(3);
 
     /// <summary>Endereços do PC e as redes em que eles estão; ver <see cref="LanDiscovery"/>.</summary>
     public required Func<IReadOnlyList<LanAddress>> DiscoverAddresses { get; init; }
@@ -60,10 +67,19 @@ public sealed class DeckRuntime : IAsyncDisposable
             Path.Combine(folder, "certificates"), MachineName, options.Protector, options.Time,
             _loggers.CreateLogger<CertificateManager>());
         Spotify = options.CreateSpotifyPlayer(_loggers);
-        IReadOnlyList<IActionHandler> handlers = [new TestActionHandler(options.Notifier), new SpotifyActionHandler(Spotify)];
+        ObsConfiguration = new ObsConfiguration(security, options.ReadObsSettings);
+        Obs = new ObsStudio(ObsConfiguration.Read, options.ObsRetryDelay, _loggers.CreateLogger<ObsStudio>());
+        ObsConfiguration.Changed += Obs.Reconnect;
+        SceneButtons.Follow(Obs, Config, _loggers.CreateLogger(nameof(SceneButtons)));
+        IReadOnlyList<IActionHandler> handlers =
+        [
+            new TestActionHandler(options.Notifier),
+            new SpotifyActionHandler(Spotify),
+            new ObsSceneActionHandler(Obs, _loggers.CreateLogger<ObsSceneActionHandler>()),
+        ];
         Actions = new ActionDispatcher(Config, handlers, _loggers.CreateLogger<ActionDispatcher>());
-        var live = new LiveState(Config, handlers, Spotify);
-        Hub = new DeckHub(MachineName, Config, live, Devices, Actions, options.Time, _loggers.CreateLogger<DeckHub>());
+        Live = new LiveState(Config, handlers, Spotify);
+        Hub = new DeckHub(MachineName, Config, Live, Devices, Actions, options.Time, _loggers.CreateLogger<DeckHub>());
 
         var hosts = new HostPolicy(Lan);
         var endpoints = new PanelEndpoints(MachineName, new PanelFiles(), hosts, Pairing, Devices, Certificates, Spotify, Hub);
@@ -73,8 +89,9 @@ public sealed class DeckRuntime : IAsyncDisposable
 
         Lan.Changed += () => Certificates.TryCover(Lan.Addresses.Select(address => address.Address));
         Config.Changed += _ => Hub.BroadcastLayout();
-        live.Changed += Hub.BroadcastLiveState;
+        Live.Changed += Hub.BroadcastLiveState;
         Devices.Revoked += Hub.Disconnect;
+        Obs.Start(); // só depois de todos os interessados estarem ouvindo
     }
 
     public string DataFolder { get; }
@@ -95,7 +112,13 @@ public sealed class DeckRuntime : IAsyncDisposable
 
     public ISpotifyPlayer Spotify { get; }
 
+    public ObsConfiguration ObsConfiguration { get; }
+
+    public ObsStudio Obs { get; }
+
     public ActionDispatcher Actions { get; }
+
+    public LiveState Live { get; }
 
     public DeckHub Hub { get; }
 
@@ -111,6 +134,7 @@ public sealed class DeckRuntime : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await Server.DisposeAsync();
+        await Obs.DisposeAsync();
         (Spotify as IDisposable)?.Dispose();
         Lan.Dispose();
         Certificates.Dispose();

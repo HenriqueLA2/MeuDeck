@@ -1,12 +1,14 @@
 # Usa o MeuDeck.exe publicado em um Windows de verdade, como uma pessoa usaria: permite a rede pela
-# janela, pareia um navegador, controla um player de mentira e troca de versão. Precisa de um terminal
-# de administrador, para o Windows não parar no pedido de permissão do firewall.
+# janela, pareia um navegador, controla um player de mentira e um OBS de verdade e troca de versão.
+# Precisa de um terminal de administrador, para o Windows não parar no pedido do firewall.
 param(
     [Parameter(Mandatory)] [string] $Exe,
     # O mesmo app com outro número de versão, para testar a atualização.
     [Parameter(Mandatory)] [string] $OtherVersion,
     # Pasta com o MeuDeck.FakePlayer publicado.
     [Parameter(Mandatory)] [string] $Players,
+    # O obs64.exe instalado.
+    [Parameter(Mandatory)] [string] $Obs,
     [string] $Output = 'smoke'
 )
 $ErrorActionPreference = 'Stop'
@@ -14,11 +16,14 @@ Set-StrictMode -Version Latest
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
 Add-Type -AssemblyName System.Security.Cryptography.ProtectedData
 
+if (-not $env:CI) { throw 'Este teste altera o firewall, o OBS e o %AppData%. Rode só em uma máquina descartável, com CI=true.' }
+
 $Exe = (Resolve-Path $Exe).Path
 $OtherVersion = (Resolve-Path $OtherVersion).Path
 $Output = (New-Item -ItemType Directory -Force $Output).FullName
 $ruleName = 'MeuDeck (painel no celular)'
 $data = Join-Path $env:APPDATA 'MeuDeck'
+$obsPassword = 'senha-de-teste'
 
 function Assert($condition, $message) {
     if (-not $condition) { throw "FALHOU: $message" }
@@ -45,18 +50,26 @@ function Wait-Reach($address, $what) { Wait-Until { (Get-Reach) -eq $address } $
 # Quem chama usa @(): em PowerShell, uma lista vazia deixa de ser lista ao sair da função.
 function Get-Rules { Get-NetFirewallRule -DisplayName $ruleName -ErrorAction Ignore }
 
-function Find-InWindow($name) {
-    $byName = { param($text) [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $text) }
-    $window = [Windows.Automation.AutomationElement]::RootElement.FindFirst('Children', (& $byName 'MeuDeck'))
-    if ($window) { $window.FindFirst('Descendants', (& $byName $name)) }
+function New-Condition($property, $value) { [Windows.Automation.PropertyCondition]::new($property, $value) }
+
+# A janela principal ou, dentro dela, uma que ela abriu.
+function Find-Window($title) {
+    $name = [Windows.Automation.AutomationElement]::NameProperty
+    $window = [Windows.Automation.AutomationElement]::RootElement.FindFirst('Children', (New-Condition $name 'MeuDeck'))
+    if ($window -and $title -ne 'MeuDeck') { $window = $window.FindFirst('Children', (New-Condition $name $title)) }
+    $window
 }
 
-function Invoke-InWindow($name) {
-    Wait-Until { Find-InWindow $name } "`"$name`" aparecer na janela"
-    $element = Find-InWindow $name
-    $canInvoke = [Windows.Automation.PropertyCondition]::new(
-        [Windows.Automation.AutomationElement]::IsInvokePatternAvailableProperty, $true)
-    $target = $element.FindFirst('Subtree', $canInvoke)
+function Find-InWindow($name, $title = 'MeuDeck') {
+    $window = Find-Window $title
+    if ($window) { $window.FindFirst('Descendants', (New-Condition ([Windows.Automation.AutomationElement]::NameProperty) $name)) }
+}
+
+function Invoke-InWindow($name, $title = 'MeuDeck') {
+    Wait-Until { Find-InWindow $name $title } "`"$name`" aparecer na janela $title"
+    $element = Find-InWindow $name $title
+    $target = $element.FindFirst(
+        'Subtree', (New-Condition ([Windows.Automation.AutomationElement]::IsInvokePatternAvailableProperty) $true))
     $target.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
 
@@ -71,6 +84,24 @@ function Save-Screen($name) {
 function Start-FakePlayer($name) {
     Copy-Item "$Players/MeuDeck.FakePlayer.exe" "$Players/$name.exe" -Force
     Start-Process "$Players/$name.exe" -ArgumentList "`"$Output/$name.txt`""
+}
+
+# A configuração que o próprio OBS gravaria, com quatro cenas e sem o assistente inicial.
+function Initialize-Obs {
+    $folder = Join-Path $env:APPDATA 'obs-studio'
+    New-Item -ItemType Directory -Force "$folder/basic/scenes", "$folder/basic/profiles/Teste", "$folder/plugin_config/obs-websocket" | Out-Null
+    # Com LastVersion (30.0.2), o OBS entende que está sendo atualizado e aproveita este arquivo.
+    '[General]', 'FirstRun=true', 'InfoIncrement=1000', 'LastVersion=503316482', '[Basic]', 'Profile=Teste',
+        'ProfileDir=Teste', 'SceneCollection=Teste', 'SceneCollectionFile=Teste' | Set-Content "$folder/global.ini"
+    '[General]', 'Name=Teste', '[Video]', 'BaseCX=640', 'BaseCY=360', 'OutputCX=640', 'OutputCY=360', 'FPSCommon=10' |
+        Set-Content "$folder/basic/profiles/Teste/basic.ini"
+    Copy-Item "$PSScriptRoot/obs-scenes.json" "$folder/basic/scenes/Teste.json"
+    @{ first_load = $false; server_enabled = $true; server_port = 4455; alerts_enabled = $false; auth_required = $true; server_password = $obsPassword } |
+        ConvertTo-Json | Set-Content "$folder/plugin_config/obs-websocket/config.json"
+}
+
+function Start-Obs {
+    Start-Process $Obs -WorkingDirectory (Split-Path $Obs) -ArgumentList '--multi', '--disable-shutdown-check', '--disable-updater'
 }
 
 try {
@@ -108,6 +139,12 @@ try {
     Start-FakePlayer 'Navegador'
     Wait-Until { (Read-Log) -match 'Navegador\.exe' } 'o app enxergar o outro player'
 
+    Assert ((Read-Log) -notmatch 'OBS') 'sem o OBS, o app funciona normalmente'
+    Initialize-Obs
+    Start-Obs
+    Wait-Until { (Read-Log) -match 'OBS conectado, com 4 cenas' } 'o app conectar ao OBS' 60
+    Assert $true 'o app encontra o OBS e lê a senha na configuração dele'
+
     $saved = Get-Content "$data/security.json" -Raw | ConvertFrom-Json
     $pin = [Text.Encoding]::ASCII.GetString([Security.Cryptography.ProtectedData]::Unprotect(
         [Convert]::FromBase64String($saved.protectedPin), $null, 'CurrentUser'))
@@ -115,9 +152,29 @@ try {
 
     $address = (Get-NetIPAddress -InterfaceIndex $connection.InterfaceIndex -AddressFamily IPv4 | Select-Object -First 1).IPAddress
     $env:MEUDECK_BROWSER = 'msedge'
-    node "$PSScriptRoot/../panel/smoke.cjs" $pin "https://${address}:8443"
+    node "$PSScriptRoot/../panel/smoke.cjs" $pin "https://${address}:8443" $obsPassword
     Assert ($LASTEXITCODE -eq 0) 'um navegador pareia, conecta e usa os botões pelo endereço da rede'
     Save-Screen 'pronto'
+    Get-Process obs64 | Stop-Process
+    Wait-Until { (Read-Log) -match 'OBS fechado' } 'o app perceber que o OBS fechou'
+    Assert $true 'o app percebe quando o OBS fecha'
+
+    # ---------- porta e senha digitadas ----------
+    $dialog = 'Configurar OBS'
+    Invoke-InWindow $dialog
+    Invoke-InWindow 'Digitar a porta e a senha' $dialog
+    $password = (Find-Window $dialog).FindFirst(
+        'Descendants', (New-Condition ([Windows.Automation.AutomationElement]::IsPasswordProperty) $true))
+    $password.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue('senha-errada')
+    Save-Screen 'configurar-obs'
+    Invoke-InWindow 'Salvar' $dialog
+    Wait-Until { -not (Find-InWindow 'Salvar' $dialog) } 'a janela de configuração do OBS fechar'
+    Start-Obs
+    Wait-Until { (Read-Log) -match 'OBS recusou a senha' } 'o app usar a senha digitada' 60
+    Assert (Find-InWindow 'O OBS recusou a senha. Confira em "Configurar OBS".') 'a senha errada é explicada na janela'
+    $secrets = Get-Content "$data/security.json" -Raw
+    Assert ($secrets -match 'protectedPassword' -and $secrets -notmatch 'senha-errada') 'a senha digitada fica criptografada'
+    Get-Process obs64 | Stop-Process
 
     $commands = @(Get-Content "$Output/Spotify.txt") -join ' '
     Assert ($commands -eq 'Next Pause Play Previous') "o Spotify recebeu cada comando uma vez ($commands)"
@@ -145,7 +202,7 @@ try {
 }
 finally {
     Save-Screen 'fim'
-    Get-Process MeuDeck, Spotify, Navegador -ErrorAction Ignore | Stop-Process
+    Get-Process MeuDeck, Spotify, Navegador, obs64 -ErrorAction Ignore | Stop-Process
     Copy-Item "$data/logs" $Output -Recurse -ErrorAction Ignore
     Get-Rules | Remove-NetFirewallRule
 }
