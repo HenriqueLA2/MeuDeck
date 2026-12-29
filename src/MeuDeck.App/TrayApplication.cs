@@ -1,0 +1,155 @@
+using System.Diagnostics;
+using MeuDeck.App.Platform;
+using MeuDeck.Core;
+using MeuDeck.Core.Actions;
+
+namespace MeuDeck.App;
+
+/// <summary>O MeuDeck enquanto roda: ícone na bandeja, menu e a janela de conexão.</summary>
+internal sealed class TrayApplication : ApplicationContext, IDesktopNotifier
+{
+    private static readonly TimeSpan ExitTime = TimeSpan.FromSeconds(5);
+
+    private readonly Icon _icon;
+    private readonly NotifyIcon _tray;
+    private readonly ToolStripMenuItem _phonesInfo = new() { Enabled = false };
+    private readonly DeckController _controller;
+    private readonly ConnectForm _form;
+    private bool _explainedTray;
+    private bool _disposed;
+
+    public TrayApplication(SingleInstance instance, string dataFolder)
+    {
+        using (var stream = typeof(TrayApplication).Assembly.GetManifestResourceStream("MeuDeck.ico")!) _icon = new Icon(stream);
+        _controller = new DeckController(new DeckRuntime(new DeckRuntimeOptions
+        {
+            DataFolder = dataFolder,
+            Protector = new DpapiProtector(),
+            Notifier = this,
+        }));
+        _form = new ConnectForm(_controller, _icon);
+        _ = _form.Handle; // cria a janela agora, para os avisos de outras threads terem a quem se dirigir
+
+        _tray = new NotifyIcon
+        {
+            ContextMenuStrip = CreateMenu(),
+            Icon = new Icon(_icon, SystemInformation.SmallIconSize),
+            Text = "MeuDeck",
+            Visible = true,
+        };
+        _tray.MouseClick += (_, e) =>
+        {
+            if (e.Button == MouseButtons.Left) ShowForm();
+        };
+        _form.VisibleChanged += (_, _) => ExplainTray();
+
+        _controller.Changed += () => OnUiThread(RefreshAll);
+        _controller.Runtime.Actions.Pressed += (button, device) => OnUiThread(() => _form.ShowLastPress(button, device));
+        instance.OnShowRequested(() => OnUiThread(ShowForm));
+
+        ShowForm();
+        _ = _controller.StartAsync();
+    }
+
+    public void Notify(string title, string message) =>
+        OnUiThread(() => _tray.ShowBalloonTip(3000, title, message, ToolTipIcon.Info));
+
+    protected override void Dispose(bool disposing)
+    {
+        // O WinForms já descarta este objeto ao sair do laço de mensagens, antes do "using" de Main.
+        if (disposing && !_disposed)
+        {
+            _disposed = true;
+            _tray.Visible = false;
+            _tray.Dispose();
+            _form.Dispose();
+            _icon.Dispose();
+            // Fora da thread da janela: o desligamento avisa os celulares e espera a resposta deles.
+            Task.Run(() => _controller.DisposeAsync().AsTask()).Wait(ExitTime);
+        }
+        base.Dispose(disposing);
+    }
+
+    private ContextMenuStrip CreateMenu()
+    {
+        var open = new ToolStripMenuItem("Conectar celular", null, (_, _) => ShowForm());
+        open.Font = new Font(open.Font, FontStyle.Bold);
+        return new ContextMenuStrip
+        {
+            Items =
+            {
+                open,
+                _phonesInfo,
+                new ToolStripSeparator(),
+                new ToolStripMenuItem("Copiar diagnóstico", null, (_, _) => CopyDiagnostics()),
+                new ToolStripMenuItem("Salvar certificado para o celular", null, (_, _) => SaveCertificate()),
+                new ToolStripMenuItem("Abrir pasta de dados", null, (_, _) => OpenDataFolder()),
+                new ToolStripSeparator(),
+                new ToolStripMenuItem("Sair", null, (_, _) => ExitThread()),
+            },
+        };
+    }
+
+    private void RefreshAll()
+    {
+        _form.RefreshView();
+        var names = _controller.Runtime.Hub.Phones.Select(phone => phone.Name).Distinct().ToList();
+        _phonesInfo.Text = names.Count switch
+        {
+            0 => "Nenhum celular conectado",
+            1 => $"Conectado: {names[0]}",
+            _ => $"{names.Count} celulares conectados",
+        };
+    }
+
+    private void ShowForm()
+    {
+        _form.Show();
+        if (_form.WindowState == FormWindowState.Minimized) _form.WindowState = FormWindowState.Normal;
+        _form.Activate();
+        RefreshAll();
+    }
+
+    /// <summary>Na primeira vez que a janela fecha, conta que o app continua rodando.</summary>
+    private void ExplainTray()
+    {
+        if (_form.Visible || _explainedTray) return;
+        _explainedTray = true;
+        Notify("O MeuDeck continua aberto", "Ele fica no ícone ao lado do relógio. Para fechar, use o menu do ícone.");
+    }
+
+    private void CopyDiagnostics()
+    {
+        if (SafeClipboard.TryCopy(Diagnostics.Describe(_controller)))
+            Notify("Diagnóstico copiado", "Cole onde você pediu ajuda. Ele não inclui o PIN nem suas chaves.");
+        else
+            Notify("Não deu para copiar", "Outro programa está usando a área de transferência. Tente de novo.");
+    }
+
+    private void SaveCertificate()
+    {
+        if (_controller.Readiness == Readiness.Failed)
+        {
+            Notify("Certificado indisponível", _controller.Problem!);
+            return;
+        }
+        using var dialog = new SaveFileDialog { FileName = "MeuDeck.crt", Filter = "Certificado (*.crt)|*.crt" };
+        if (dialog.ShowDialog() == DialogResult.OK)
+            File.WriteAllBytes(dialog.FileName, _controller.Runtime.Certificates.AuthorityFile);
+    }
+
+    private void OpenDataFolder() =>
+        Process.Start(new ProcessStartInfo(_controller.Runtime.DataFolder) { UseShellExecute = true });
+
+    private void OnUiThread(Action action)
+    {
+        try
+        {
+            _form.BeginInvoke(action);
+        }
+        catch (InvalidOperationException)
+        {
+            // A janela já foi destruída porque o app está fechando.
+        }
+    }
+}

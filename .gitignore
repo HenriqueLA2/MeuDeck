@@ -1,0 +1,9 @@
+bin/
+obj/
+out/
+entregas/
+*.user
+.vs/
+.vscode/
+node_modules/
+test-results/

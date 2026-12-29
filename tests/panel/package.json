@@ -1,0 +1,11 @@
+{
+  "name": "meudeck-panel-tests",
+  "private": true,
+  "description": "Testes do painel em um celular simulado",
+  "scripts": {
+    "test": "node --test --test-concurrency=1"
+  },
+  "devDependencies": {
+    "playwright": "^1.63.0"
+  }
+}

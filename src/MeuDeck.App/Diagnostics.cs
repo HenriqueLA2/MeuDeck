@@ -1,0 +1,29 @@
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace MeuDeck.App;
+
+/// <summary>Texto para colar em um pedido de ajuda. Não inclui PIN, chaves nem o conteúdo dos botões.</summary>
+internal static class Diagnostics
+{
+    public static string Describe(DeckController controller)
+    {
+        var runtime = controller.Runtime;
+        var text = new StringBuilder()
+            .AppendLine($"MeuDeck {Application.ProductVersion}")
+            .AppendLine($"Sistema: {RuntimeInformation.OSDescription}, {RuntimeInformation.FrameworkDescription}")
+            .AppendLine($"Situação: {controller.Readiness}")
+            .AppendLine($"Servidor: {runtime.Server.Status}, porta {runtime.Server.Port}")
+            .AppendLine($"Firewall: {controller.FirewallDetails}")
+            .AppendLine("Redes: " + JoinOrNone(runtime.Lan.Addresses.Select(lan =>
+                $"{lan.AdapterName} {lan.Address}/{lan.PrefixLength}{(lan.HasGateway ? "" : " (sem roteador)")}")))
+            .AppendLine("Conectados: " + JoinOrNone(runtime.Hub.Phones.Select(phone => $"{phone.Name} ({phone.Address})")))
+            .AppendLine($"Autorizados: {runtime.Devices.Devices.Count}")
+            .AppendLine()
+            .AppendLine("Registro:");
+        foreach (var line in runtime.RecentLogLines) text.AppendLine(line);
+        return text.ToString();
+    }
+
+    private static string JoinOrNone(IEnumerable<string> items) => string.Join("; ", items.DefaultIfEmpty("nenhum"));
+}

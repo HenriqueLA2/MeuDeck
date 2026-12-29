@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/MeuDeck.App/MeuDeck.App.csproj" />
+    <Project Path="src/MeuDeck.Core/MeuDeck.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/MeuDeck.DevHost/MeuDeck.DevHost.csproj" />
+    <Project Path="tests/MeuDeck.Tests/MeuDeck.Tests.csproj" />
+  </Folder>
+</Solution>

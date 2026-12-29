@@ -1,0 +1,276 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Net.Sockets;
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json;
+using MeuDeck.Core.Server;
+
+namespace MeuDeck.Tests;
+
+/// <summary>Conversa com o servidor HTTPS de verdade, do jeito que um navegador faria.</summary>
+public sealed class ServerTests : IAsyncLifetime
+{
+    private readonly TestRuntime _test = new();
+    private readonly CookieContainer _cookies = new();
+
+    public async ValueTask InitializeAsync() => await _test.Runtime.Server.StartAsync(exposeToLan: false);
+
+    public ValueTask DisposeAsync() => _test.DisposeAsync();
+
+    [Fact]
+    public async Task Sem_pin_o_websocket_e_recusado()
+    {
+        using var socket = CreateSocket(_test.Origin);
+        await Assert.ThrowsAsync<WebSocketException>(() => ConnectAsync(socket));
+        Assert.Equal(HttpStatusCode.Unauthorized, socket.HttpStatusCode);
+    }
+
+    [Theory]
+    [InlineData("/ws")]
+    [InlineData("/ws/")]
+    [InlineData("/WS")]
+    public async Task Outra_pagina_nao_consegue_abrir_o_websocket(string path)
+    {
+        await PairAsync();
+        using var socket = CreateSocket("https://site-malicioso.example");
+        await Assert.ThrowsAsync<WebSocketException>(() => ConnectAsync(socket, path));
+        Assert.Equal(HttpStatusCode.Forbidden, socket.HttpStatusCode);
+    }
+
+    [Fact]
+    public async Task Outra_pagina_nao_consegue_tentar_o_pin()
+    {
+        using var browser = _test.CreateBrowser();
+        browser.DefaultRequestHeaders.Remove("Origin");
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendPinAsync(browser)).StatusCode);
+        browser.DefaultRequestHeaders.Add("Origin", "https://site-malicioso.example");
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendPinAsync(browser)).StatusCode);
+        Assert.Empty(_test.Runtime.Devices.Devices);
+    }
+
+    [Fact]
+    public async Task Nome_de_host_desconhecido_e_recusado()
+    {
+        using var browser = _test.CreateBrowser();
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/session") { Headers = { Host = "site-malicioso.example" } };
+        Assert.Equal(HttpStatusCode.BadRequest, (await browser.SendAsync(request)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Pin_certo_entrega_cookie_protegido()
+    {
+        using var browser = _test.CreateBrowser(_cookies);
+        var response = await SendPinAsync(browser);
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        var cookie = Assert.Single(response.Headers.GetValues("Set-Cookie")).ToLowerInvariant();
+        Assert.StartsWith("__host-meudeck=", cookie);
+        Assert.All(new[] { "secure", "httponly", "samesite=strict", "path=/" }, part => Assert.Contains(part, cookie));
+        Assert.True((await SessionAsync(browser)).GetProperty("paired").GetBoolean());
+    }
+
+    [Theory]
+    [InlineData("""{"pin":"12345"}""", HttpStatusCode.BadRequest)]
+    [InlineData("""{"pin":"abcdef"}""", HttpStatusCode.BadRequest)]
+    [InlineData("""{"pin":"１２３４５６"}""", HttpStatusCode.BadRequest)]
+    [InlineData("""{}""", HttpStatusCode.BadRequest)]
+    [InlineData("""isto não é json""", HttpStatusCode.BadRequest)]
+    public async Task Pedido_malformado_nao_conta_como_tentativa(string body, HttpStatusCode expected)
+    {
+        using var browser = _test.CreateBrowser();
+        for (var i = 0; i < 6; i++)
+        {
+            using var content = new StringContent(body, Encoding.UTF8, "application/json");
+            Assert.Equal(expected, (await browser.PostAsync("/api/pair", content)).StatusCode);
+        }
+        Assert.Equal(TimeSpan.Zero, _test.Runtime.Pairing.LockedFor);
+    }
+
+    [Fact]
+    public async Task Bloqueio_informa_quanto_esperar()
+    {
+        using var browser = _test.CreateBrowser();
+        var wrong = _test.Runtime.Pairing.Pin == "000000" ? "000001" : "000000";
+        for (var i = 0; i < 4; i++) Assert.Equal(HttpStatusCode.Unauthorized, (await SendPinAsync(browser, wrong)).StatusCode);
+
+        var locked = await SendPinAsync(browser, wrong);
+        Assert.Equal(HttpStatusCode.TooManyRequests, locked.StatusCode);
+        Assert.Equal(30, (await ReadJsonAsync(locked)).GetProperty("retryAfterSeconds").GetInt32());
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await SendPinAsync(browser)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Toque_executa_a_acao_cadastrada_e_nada_mais()
+    {
+        await PairAsync();
+        using var socket = CreateSocket(_test.Origin);
+        await ConnectAsync(socket);
+        Assert.Equal("PC-TESTE", (await ReceiveAsync(socket, "hello")).GetProperty("pc").GetString());
+        var button = (await ReceiveAsync(socket, "layout")).GetProperty("pages")[0].GetProperty("buttons")[0];
+        Assert.False(button.TryGetProperty("action", out _));
+
+        await SendAsync(socket, new { type = "press", button = button.GetProperty("id").GetString(), seq = 7 });
+        var ok = await ReceiveAsync(socket, "result");
+        Assert.True(ok.GetProperty("ok").GetBoolean());
+        Assert.Equal(7, ok.GetProperty("seq").GetInt32());
+        Assert.Single(_test.Notifier.Messages);
+
+        await SendAsync(socket, new { type = "press", button = "calc.exe", seq = 8, action = new { type = "test" }, command = "calc.exe" });
+        Assert.False((await ReceiveAsync(socket, "result")).GetProperty("ok").GetBoolean());
+        Assert.Single(_test.Notifier.Messages);
+    }
+
+    [Fact]
+    public async Task Mensagens_invalidas_nao_derrubam_a_conexao()
+    {
+        await PairAsync();
+        using var socket = CreateSocket(_test.Origin);
+        await ConnectAsync(socket);
+        foreach (var text in new[] { "lixo", "[]", "null", "{}", """{"type":"apagar-tudo"}""", """{"type":"press"}""" })
+            await socket.SendAsync(Encoding.UTF8.GetBytes(text), WebSocketMessageType.Text, true, default);
+
+        await SendAsync(socket, new { type = "ping", seq = 42 });
+        Assert.Equal(42, (await ReceiveAsync(socket, "pong")).GetProperty("seq").GetInt32());
+    }
+
+    [Fact]
+    public async Task Mensagem_gigante_encerra_a_conexao()
+    {
+        await PairAsync();
+        using var socket = CreateSocket(_test.Origin);
+        await ConnectAsync(socket);
+        await socket.SendAsync(new byte[20_000], WebSocketMessageType.Text, true, default);
+        Assert.Equal(WebSocketCloseStatus.MessageTooBig, await WaitForCloseAsync(socket));
+    }
+
+    [Fact]
+    public async Task Remover_o_celular_no_pc_derruba_a_conexao_na_hora()
+    {
+        await PairAsync();
+        using var socket = CreateSocket(_test.Origin);
+        await ConnectAsync(socket);
+        await ReceiveAsync(socket, "layout");
+        Assert.Single(_test.Runtime.Hub.Phones);
+
+        _test.Runtime.Devices.Revoke(_test.Runtime.Devices.Devices[0].Id);
+
+        Assert.Equal((WebSocketCloseStatus)DeckHub.AccessRevoked, await WaitForCloseAsync(socket));
+        using var again = CreateSocket(_test.Origin);
+        await Assert.ThrowsAsync<WebSocketException>(() => ConnectAsync(again));
+        Assert.Equal(HttpStatusCode.Unauthorized, again.HttpStatusCode);
+    }
+
+    [Fact]
+    public async Task Fechar_o_app_avisa_o_celular_e_reabrir_mantem_o_acesso()
+    {
+        await PairAsync();
+        var port = _test.Runtime.Server.Port;
+        using var socket = CreateSocket(_test.Origin);
+        await ConnectAsync(socket);
+        var closing = WaitForCloseAsync(socket);
+        await _test.Runtime.Server.StopAsync();
+        Assert.Equal(WebSocketCloseStatus.EndpointUnavailable, await closing);
+
+        await _test.Runtime.Server.StartAsync(exposeToLan: false);
+        Assert.Equal(port, _test.Runtime.Server.Port);
+        using var again = CreateSocket(_test.Origin);
+        await ConnectAsync(again);
+        await ReceiveAsync(again, "layout");
+    }
+
+    [Fact]
+    public async Task Porta_ocupada_passa_para_a_seguinte()
+    {
+        await using var second = new TestRuntime();
+        await second.Runtime.Server.StartAsync(exposeToLan: false);
+        Assert.NotEqual(_test.Runtime.Server.Port, second.Runtime.Server.Port);
+        Assert.Equal(ServerStatus.LocalOnly, second.Runtime.Server.Status);
+    }
+
+    [Fact]
+    public async Task Endereco_digitado_sem_https_e_redirecionado()
+    {
+        Assert.StartsWith("HTTP/1.1 307", await SendPlainHttpAsync($"127.0.0.1:{_test.Runtime.Server.Port}"));
+        Assert.StartsWith("HTTP/1.1 400", await SendPlainHttpAsync("site-malicioso.example"));
+    }
+
+    [Fact]
+    public async Task Painel_e_entregue_com_protecoes_e_sem_repetir_o_que_nao_mudou()
+    {
+        using var browser = _test.CreateBrowser();
+        var page = await browser.GetAsync("/");
+        Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+        Assert.Contains("default-src 'none'", page.Headers.GetValues("Content-Security-Policy").Single());
+        Assert.DoesNotContain("{{", await page.Content.ReadAsStringAsync());
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/") { Headers = { IfNoneMatch = { page.Headers.ETag! } } };
+        Assert.Equal(HttpStatusCode.NotModified, (await browser.SendAsync(request)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await browser.GetAsync("/../security.json")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await browser.GetAsync("/config.json")).StatusCode);
+    }
+
+    private async Task PairAsync()
+    {
+        using var browser = _test.CreateBrowser(_cookies);
+        (await SendPinAsync(browser)).EnsureSuccessStatusCode();
+    }
+
+    private Task<HttpResponseMessage> SendPinAsync(HttpClient browser, string? pin = null) =>
+        browser.PostAsJsonAsync("/api/pair", new { pin = pin ?? _test.Runtime.Pairing.Pin, device = "Celular de teste" });
+
+    private static async Task<JsonElement> SessionAsync(HttpClient browser) =>
+        await browser.GetFromJsonAsync<JsonElement>("/api/session");
+
+    private static async Task<JsonElement> ReadJsonAsync(HttpResponseMessage response) =>
+        await response.Content.ReadFromJsonAsync<JsonElement>();
+
+    private ClientWebSocket CreateSocket(string origin)
+    {
+        var socket = new ClientWebSocket();
+        socket.Options.Cookies = _cookies;
+        socket.Options.Proxy = null;
+        socket.Options.CollectHttpResponseDetails = true;
+        socket.Options.SetRequestHeader("Origin", origin);
+        socket.Options.RemoteCertificateValidationCallback = (_, certificate, _, _) => _test.ValidateWithMeuDeckAuthority(certificate);
+        return socket;
+    }
+
+    private Task ConnectAsync(ClientWebSocket socket, string path = "/ws") =>
+        socket.ConnectAsync(new Uri($"wss://127.0.0.1:{_test.Runtime.Server.Port}{path}"), Timeout());
+
+    private static Task SendAsync(ClientWebSocket socket, object message) =>
+        socket.SendAsync(JsonSerializer.SerializeToUtf8Bytes(message), WebSocketMessageType.Text, true, Timeout());
+
+    private static async Task<JsonElement> ReceiveAsync(ClientWebSocket socket, string type)
+    {
+        var buffer = new byte[32_000];
+        while (true)
+        {
+            var received = await socket.ReceiveAsync(buffer, Timeout());
+            Assert.Equal(WebSocketMessageType.Text, received.MessageType);
+            var message = JsonDocument.Parse(buffer.AsMemory(0, received.Count)).RootElement;
+            if (message.GetProperty("type").GetString() == type) return message;
+        }
+    }
+
+    private static async Task<WebSocketCloseStatus?> WaitForCloseAsync(ClientWebSocket socket)
+    {
+        var buffer = new byte[32_000];
+        while ((await socket.ReceiveAsync(buffer, Timeout())).MessageType != WebSocketMessageType.Close) { }
+        await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, Timeout());
+        return socket.CloseStatus;
+    }
+
+    private async Task<string> SendPlainHttpAsync(string host)
+    {
+        using var client = new TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback, _test.Runtime.Server.Port, Timeout());
+        var stream = client.GetStream();
+        await stream.WriteAsync(Encoding.ASCII.GetBytes($"GET / HTTP/1.1\r\nHost: {host}\r\n\r\n"), Timeout());
+        using var reader = new StreamReader(stream);
+        return await reader.ReadToEndAsync(Timeout());
+    }
+
+    private static CancellationToken Timeout() => new CancellationTokenSource(TimeSpan.FromSeconds(10)).Token;
+}

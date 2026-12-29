@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <!-- Esta versão do SDK do Windows dá acesso às APIs de mídia usadas pelo botão do Spotify. -->
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <RootNamespace>MeuDeck.App</RootNamespace>
+    <AssemblyName>MeuDeck</AssemblyName>
+    <AssemblyTitle>MeuDeck</AssemblyTitle>
+    <Description>Painel de botões para controlar o PC pelo celular</Description>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationIcon>MeuDeck.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ApplicationDefaultFont>Segoe UI, 9.75pt</ApplicationDefaultFont>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <!-- "dotnet publish" gera um único .exe, que não exige instalar o .NET. -->
+  <PropertyGroup>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Windows.CsWin32" Version="0.3.*" PrivateAssets="all" />
+    <PackageReference Include="QRCoder" Version="1.*" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="MeuDeck.ico" LogicalName="MeuDeck.ico" />
+    <ProjectReference Include="..\MeuDeck.Core\MeuDeck.Core.csproj" />
+  </ItemGroup>
+</Project>

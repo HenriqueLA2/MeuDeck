@@ -1,0 +1,223 @@
+import { storage } from './dom.js';
+
+const PING_INTERVAL = 4000;
+const MAX_SILENCE = 9000;
+const RESUME_REPLY_LIMIT = 1500;
+const SESSION_LIMIT = 3000;
+const OPEN_LIMIT = 5000;
+const PRESS_LIMIT = 7000;
+const RETRY_DELAYS = [300, 700, 1500, 3000, 5000];
+
+/** Códigos de fechamento enviados pelo PC. */
+const CLOSED_BY_PC = 1001;
+const ACCESS_REVOKED = 4001;
+
+/**
+ * Mantém o WebSocket com o PC. Reconecta sozinha e percebe quedas silenciosas, como quando o
+ * celular sai do alcance do Wi-Fi sem que o sistema avise.
+ *
+ * Eventos: "state", "layout" (com as páginas) e "unpaired" (com a sessão).
+ */
+export class Connection extends EventTarget {
+  /** "connecting", "online" ou "offline". */
+  state = 'connecting';
+  /** Por que está offline: "no-wifi", "mobile-data", "pc-closed" ou "unreachable". */
+  reason = null;
+  pcName = storage.get('pc-name', '');
+  latency = null;
+
+  #active = false;
+  #socket = null;
+  #attempt = 0;
+  #failures = 0;
+  #lastSeq = 0;
+  #lastHeard = 0;
+  #retryTimer = null;
+  #pingTimer = null;
+  #resumeTimer = null;
+  #replies = new Map();
+
+  constructor() {
+    super();
+    addEventListener('online', () => this.#retryNow());
+    addEventListener('offline', () => { if (this.#active) this.#fail(); });
+    addEventListener('pageshow', () => this.#resume());
+    navigator.connection?.addEventListener('change', () => this.#retryNow());
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') this.#resume();
+    });
+  }
+
+  start() {
+    this.#active = true;
+    this.#retryNow();
+  }
+
+  /** Toca um botão e devolve { ok, message }. Sem conexão, o toque é descartado, nunca guardado. */
+  press(buttonId) {
+    if (this.state !== 'online') return Promise.resolve({ ok: false, message: 'Sem conexão com o PC.' });
+    return new Promise((resolve) => {
+      const seq = this.#send({ type: 'press', button: buttonId });
+      const limit = setTimeout(() => this.#reply(seq, { ok: false, message: 'O PC não respondeu.' }), PRESS_LIMIT);
+      this.#replies.set(seq, (result) => {
+        clearTimeout(limit);
+        resolve(result);
+      });
+    });
+  }
+
+  #retryNow() {
+    if (!this.#active || this.state === 'online') return;
+    this.#failures = 0;
+    this.#open();
+  }
+
+  async #open() {
+    clearTimeout(this.#retryTimer);
+    const attempt = ++this.#attempt;
+    // Pergunta antes de abrir o WebSocket: quando ele é recusado, o navegador não diz se faltou
+    // o PIN ou se o PC sumiu.
+    const session = await fetchSession();
+    if (attempt !== this.#attempt || !this.#active) return;
+    if (!session) {
+      this.#fail();
+      return;
+    }
+
+    this.pcName = session.pc;
+    storage.set('pc-name', session.pc);
+    if (!session.paired) {
+      this.#active = false;
+      this.#release();
+      this.#setState('connecting');
+      this.dispatchEvent(new CustomEvent('unpaired', { detail: session }));
+      return;
+    }
+
+    const socket = this.#socket = new WebSocket(`wss://${location.host}/ws`);
+    const limit = setTimeout(() => this.#fail(), OPEN_LIMIT);
+    socket.onopen = () => clearTimeout(limit);
+    socket.onmessage = ({ data }) => this.#receive(JSON.parse(data));
+    socket.onclose = ({ code }) => {
+      clearTimeout(limit);
+      if (code === ACCESS_REVOKED) this.#open();
+      else this.#fail(code === CLOSED_BY_PC ? 'pc-closed' : undefined);
+    };
+  }
+
+  #receive(message) {
+    this.#lastHeard = Date.now();
+    clearTimeout(this.#resumeTimer);
+    switch (message.type) {
+      case 'hello':
+        if (reloadIfOutdated(message.panelVersion)) return;
+        this.#failures = 0;
+        clearInterval(this.#pingTimer);
+        this.#pingTimer = setInterval(() => this.#checkPulse(), PING_INTERVAL);
+        this.#setState('online');
+        this.#ping();
+        break;
+      case 'layout':
+        this.dispatchEvent(new CustomEvent('layout', { detail: message.pages }));
+        break;
+      case 'pong':
+      case 'result':
+        this.#reply(message.seq, message);
+        break;
+    }
+  }
+
+  #checkPulse() {
+    if (Date.now() - this.#lastHeard > MAX_SILENCE) this.#fail();
+    else this.#ping();
+  }
+
+  #ping() {
+    const startedAt = performance.now();
+    const seq = this.#send({ type: 'ping' });
+    this.#replies.set(seq, () => { this.latency = Math.round(performance.now() - startedAt); });
+  }
+
+  /** A tela acendeu ou a página voltou: confere na hora, sem esperar o próximo pulso. */
+  #resume() {
+    if (!this.#active) return;
+    if (this.state !== 'online') {
+      this.#retryNow();
+      return;
+    }
+    if (Date.now() - this.#lastHeard < PING_INTERVAL) return;
+    this.#ping();
+    clearTimeout(this.#resumeTimer);
+    this.#resumeTimer = setTimeout(() => {
+      this.#fail();
+      this.#retryNow();
+    }, RESUME_REPLY_LIMIT);
+  }
+
+  #fail(reason = guessReason()) {
+    // Depois de um fechamento avisado, não achar o PC é o esperado: mantém a explicação.
+    if (reason === 'unreachable' && this.reason === 'pc-closed') reason = 'pc-closed';
+    this.#release();
+    this.#setState('offline', reason);
+    const delay = RETRY_DELAYS[Math.min(this.#failures++, RETRY_DELAYS.length - 1)];
+    clearTimeout(this.#retryTimer);
+    this.#retryTimer = setTimeout(() => this.#open(), delay);
+  }
+
+  /** Abandona o soquete sem esperar o navegador: em uma rede morta, o fechamento leva minutos. */
+  #release() {
+    this.#attempt++;
+    clearInterval(this.#pingTimer);
+    clearTimeout(this.#resumeTimer);
+    if (this.#socket) {
+      this.#socket.onopen = this.#socket.onmessage = this.#socket.onclose = null;
+      this.#socket.close();
+      this.#socket = null;
+    }
+    for (const seq of [...this.#replies.keys()]) {
+      this.#reply(seq, { ok: false, message: 'A conexão caiu antes da resposta.' });
+    }
+  }
+
+  #send(message) {
+    const seq = ++this.#lastSeq;
+    if (this.#socket?.readyState === WebSocket.OPEN) this.#socket.send(JSON.stringify({ ...message, seq }));
+    return seq;
+  }
+
+  #reply(seq, message) {
+    const deliver = this.#replies.get(seq);
+    this.#replies.delete(seq);
+    deliver?.(message);
+  }
+
+  #setState(state, reason = null) {
+    if (this.state === state && this.reason === reason) return;
+    this.state = state;
+    this.reason = reason;
+    this.dispatchEvent(new Event('state'));
+  }
+}
+
+async function fetchSession() {
+  try {
+    const response = await fetch('/api/session', { cache: 'no-store', signal: AbortSignal.timeout(SESSION_LIMIT) });
+    return response.ok ? await response.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+function guessReason() {
+  if (!navigator.onLine) return 'no-wifi';
+  return navigator.connection?.type === 'cellular' ? 'mobile-data' : 'unreachable';
+}
+
+/** Depois de trocar o .exe no PC, o painel aberto no celular se atualiza sozinho. */
+function reloadIfOutdated(versionOnPc) {
+  const versionHere = document.querySelector('meta[name="panel-version"]').content;
+  if (versionOnPc === versionHere || sessionStorage.getItem('reloaded-for') === versionOnPc) return false;
+  sessionStorage.setItem('reloaded-for', versionOnPc);
+  location.reload();
+  return true;
+}

@@ -1,0 +1,106 @@
+using MeuDeck.Core.Actions;
+using MeuDeck.Core.Certificates;
+using MeuDeck.Core.Config;
+using MeuDeck.Core.Logging;
+using MeuDeck.Core.Network;
+using MeuDeck.Core.Security;
+using MeuDeck.Core.Server;
+using Microsoft.Extensions.Logging;
+
+namespace MeuDeck.Core;
+
+/// <summary>O que o núcleo precisa receber do sistema em que está rodando.</summary>
+public sealed record DeckRuntimeOptions
+{
+    public required string DataFolder { get; init; }
+
+    public required ISecretProtector Protector { get; init; }
+
+    public required IDesktopNotifier Notifier { get; init; }
+
+    public string MachineName { get; init; } = Environment.MachineName;
+
+    public Func<IReadOnlyList<LanAddress>> DiscoverAddresses { get; init; } = LanDiscovery.GetAddresses;
+
+    public TimeProvider Time { get; init; } = TimeProvider.System;
+
+    public Action<ILoggingBuilder>? ConfigureLogging { get; init; }
+}
+
+/// <summary>Monta e liga as peças do MeuDeck. É o ponto de entrada do app da bandeja.</summary>
+public sealed class DeckRuntime : IAsyncDisposable
+{
+    private readonly FileLoggerProvider _log;
+    private readonly ILoggerFactory _loggers;
+
+    public DeckRuntime(DeckRuntimeOptions options)
+    {
+        var folder = DataFolder = options.DataFolder;
+        MachineName = options.MachineName;
+        _log = new FileLoggerProvider(Path.Combine(folder, "logs"), options.Time);
+        _loggers = LoggerFactory.Create(logging =>
+        {
+            logging.SetMinimumLevel(LogLevel.Information).AddFilter("Microsoft", LogLevel.Warning).AddProvider(_log);
+            options.ConfigureLogging?.Invoke(logging);
+        });
+
+        Config = new ConfigStore(Path.Combine(folder, "config.json"), _loggers.CreateLogger<ConfigStore>());
+        var security = new SecurityStore(
+            Path.Combine(folder, "security.json"), options.Protector, _loggers.CreateLogger<SecurityStore>());
+        Devices = new DeviceRegistry(security, options.Time);
+        Pairing = new PairingService(security, Devices, options.Time, _loggers.CreateLogger<PairingService>());
+
+        Lan = new LanMonitor(options.DiscoverAddresses, _loggers.CreateLogger<LanMonitor>());
+        Certificates = new CertificateManager(
+            Path.Combine(folder, "certificates"), MachineName, options.Protector, options.Time,
+            _loggers.CreateLogger<CertificateManager>());
+        Actions = new ActionDispatcher(
+            Config, [new TestActionHandler(options.Notifier)], _loggers.CreateLogger<ActionDispatcher>());
+        Hub = new DeckHub(MachineName, Config, Devices, Actions, options.Time, _loggers.CreateLogger<DeckHub>());
+
+        var hosts = new HostPolicy(Lan);
+        var endpoints = new PanelEndpoints(MachineName, new PanelFiles(), hosts, Pairing, Devices, Certificates, Hub);
+        Server = new DeckServer(
+            security, Lan, Certificates, Hub, endpoints,
+            new ConnectionGate(Lan, hosts, _loggers.CreateLogger<ConnectionGate>()), _loggers);
+
+        Lan.Changed += () => Certificates.TryCover(Lan.Addresses.Select(address => address.Address));
+        Config.Changed += _ => Hub.BroadcastLayout();
+        Devices.Revoked += Hub.Disconnect;
+    }
+
+    public string DataFolder { get; }
+
+    public string MachineName { get; }
+
+    public ConfigStore Config { get; }
+
+    public DeviceRegistry Devices { get; }
+
+    public PairingService Pairing { get; }
+
+    public LanMonitor Lan { get; }
+
+    public CertificateManager Certificates { get; }
+
+    public ActionDispatcher Actions { get; }
+
+    public DeckHub Hub { get; }
+
+    public DeckServer Server { get; }
+
+    public IReadOnlyList<string> RecentLogLines => _log.RecentLines;
+
+    public ILogger CreateLogger<T>() => _loggers.CreateLogger<T>();
+
+    /// <summary>Endereço que o celular deve abrir para um dos IPs do PC.</summary>
+    public string UrlFor(LanAddress address) => $"https://{address.Address}:{Server.Port}";
+
+    public async ValueTask DisposeAsync()
+    {
+        await Server.DisposeAsync();
+        Lan.Dispose();
+        Certificates.Dispose();
+        _loggers.Dispose();
+    }
+}

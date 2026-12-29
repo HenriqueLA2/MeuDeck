@@ -1,0 +1,108 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.WebSockets;
+using MeuDeck.Core.Actions;
+using MeuDeck.Core.Config;
+using MeuDeck.Core.Security;
+using Microsoft.Extensions.Logging;
+
+namespace MeuDeck.Core.Server;
+
+public sealed record ConnectedPhone(string DeviceId, string Name, IPAddress Address, DateTimeOffset ConnectedAt);
+
+/// <summary>Reúne os celulares conectados, recebe os toques e distribui as atualizações.</summary>
+public sealed class DeckHub(
+    string machineName, ConfigStore config, DeviceRegistry devices, ActionDispatcher dispatcher, TimeProvider time,
+    ILogger<DeckHub> logger)
+{
+    /// <summary>Códigos de fechamento combinados com o painel (faixa 4000 a 4999, de uso livre).</summary>
+    public const int AccessRevoked = 4001;
+
+    private const int MaxSimultaneousPresses = 8;
+
+    private readonly ConcurrentDictionary<DeckClient, byte> _clients = new();
+
+    public IReadOnlyList<ConnectedPhone> Phones =>
+        [.. _clients.Keys.Select(client => new ConnectedPhone(client.Device.Id, client.Device.Name, client.Address, client.ConnectedAt))];
+
+    public event Action? PhonesChanged;
+
+    internal async Task RunAsync(
+        WebSocket socket, PairedDevice device, IPAddress address, string panelVersion, CancellationToken aborted)
+    {
+        using var client = new DeckClient(socket, device, address, time.GetUtcNow(), aborted);
+        _clients[client] = 0;
+        // Se o acesso foi revogado entre a conferência da chave e este ponto, a revogação não achou o cliente.
+        if (devices.Devices.All(known => known.Id != device.Id)) client.Close((WebSocketCloseStatus)AccessRevoked, "Acesso removido.");
+
+        logger.LogInformation("{Nome} conectou de {Endereco}.", device.Name, address);
+        devices.MarkSeen(device.Id);
+        PhonesChanged?.Invoke();
+        try
+        {
+            client.Send(ServerMessages.Hello(machineName, panelVersion, device.Name));
+            client.Send(ServerMessages.Layout(config.Current));
+
+            var pressesRunning = 0;
+            await client.RunAsync(message =>
+            {
+                switch (message.Type)
+                {
+                    case "ping":
+                        client.Send(ServerMessages.Pong(message.Seq));
+                        break;
+                    case "press" when Interlocked.Increment(ref pressesRunning) <= MaxSimultaneousPresses:
+                        // Não espera a ação terminar: um app lento para abrir não pode segurar os outros botões.
+                        _ = PressAsync(client, message).ContinueWith(
+                            _ => Interlocked.Decrement(ref pressesRunning), TaskScheduler.Default);
+                        break;
+                    case "press":
+                        Interlocked.Decrement(ref pressesRunning);
+                        client.Send(ServerMessages.Result(message.Seq, new ActionResult(false, "Muitos toques de uma vez.")));
+                        break;
+                }
+            });
+        }
+        finally
+        {
+            _clients.TryRemove(client, out _);
+            logger.LogInformation("{Nome} desconectou.", device.Name);
+            PhonesChanged?.Invoke();
+        }
+    }
+
+    public void BroadcastLayout()
+    {
+        var layout = ServerMessages.Layout(config.Current);
+        foreach (var client in _clients.Keys) client.Send(layout);
+    }
+
+    /// <summary>Derruba na hora as conexões de um celular que perdeu o acesso.</summary>
+    public void Disconnect(string deviceId)
+    {
+        foreach (var client in _clients.Keys.Where(client => client.Device.Id == deviceId))
+            client.Close((WebSocketCloseStatus)AccessRevoked, "Acesso removido.");
+    }
+
+    /// <summary>Avisa os celulares que o PC está fechando, para mostrarem isso na hora.</summary>
+    internal async Task CloseAllAsync(TimeSpan wait)
+    {
+        foreach (var client in _clients.Keys) client.Close(WebSocketCloseStatus.EndpointUnavailable, "MeuDeck foi fechado.");
+
+        var deadline = Environment.TickCount64 + (long)wait.TotalMilliseconds;
+        while (!_clients.IsEmpty && Environment.TickCount64 < deadline) await Task.Delay(20);
+    }
+
+    private async Task PressAsync(DeckClient client, ClientMessage message)
+    {
+        try
+        {
+            var result = await dispatcher.PressAsync(message.Button, client.Device, client.Stopped);
+            client.Send(ServerMessages.Result(message.Seq, result));
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        {
+            // O celular saiu antes da resposta.
+        }
+    }
+}

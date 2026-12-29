@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <InternalsVisibleTo Include="MeuDeck.Tests" />
+    <!-- O painel do celular vai embutido na DLL e, portanto, no .exe final. -->
+    <EmbeddedResource Include="wwwroot\**\*" LogicalName="painel/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

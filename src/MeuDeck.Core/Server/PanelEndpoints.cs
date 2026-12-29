@@ -1,0 +1,151 @@
+using System.Net;
+using MeuDeck.Core.Certificates;
+using MeuDeck.Core.Security;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+
+namespace MeuDeck.Core.Server;
+
+/// <summary>Rotas usadas pelo painel do celular.</summary>
+internal sealed class PanelEndpoints(
+    string machineName, PanelFiles files, HostPolicy hosts, PairingService pairing, DeviceRegistry devices,
+    CertificateManager certificates, DeckHub hub)
+{
+    /// <summary>O prefixo __Host- faz o navegador exigir HTTPS e prender o cookie a este endereço.</summary>
+    public const string CookieName = "__Host-meudeck";
+
+    // 400 dias é o máximo que o Chrome aceita; cada visita renova o prazo.
+    private static readonly TimeSpan CookieLifetime = TimeSpan.FromDays(400);
+
+    public void Map(WebApplication app)
+    {
+        app.Use(ProtectAsync);
+        app.UseWebSockets();
+
+        app.MapGet("/api/session", GetSession);
+        app.MapPost("/api/pair", Pair);
+        app.MapPost("/api/unpair", Unpair);
+        app.MapGet("/certificate", DownloadCertificate);
+        app.Map("/ws", OpenSocketAsync);
+        // O padrão explícito inclui caminhos com extensão, como /app.js.
+        app.MapFallback("{*path}", async context =>
+        {
+            if (!await files.TryServeAsync(context)) context.Response.StatusCode = StatusCodes.Status404NotFound;
+        });
+    }
+
+    private async Task ProtectAsync(HttpContext context, RequestDelegate next)
+    {
+        if (!hosts.IsAllowedHost(context.Request.Host.Host))
+        {
+            context.Response.StatusCode = StatusCodes.Status400BadRequest;
+            return;
+        }
+        var changesSomething = !HttpMethods.IsGet(context.Request.Method) && !HttpMethods.IsHead(context.Request.Method);
+        if (changesSomething && !HostPolicy.IsFromPanel(context.Request))
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return;
+        }
+
+        var headers = context.Response.Headers;
+        headers.ContentSecurityPolicy =
+            "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; "
+            + $"connect-src 'self' wss://{context.Request.Host}; manifest-src 'self'; worker-src 'self'; "
+            + "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+        headers.XContentTypeOptions = "nosniff";
+        headers["Referrer-Policy"] = "no-referrer";
+        headers.CacheControl = "no-store";
+        await next(context);
+    }
+
+    private IResult GetSession(HttpContext context)
+    {
+        var device = Authenticate(context);
+        if (device is not null) SetCookie(context, context.Request.Cookies[CookieName]!);
+        return Results.Json(new
+        {
+            paired = device is not null,
+            pc = machineName,
+            retryAfterSeconds = SecondsLeft(pairing.LockedFor),
+        });
+    }
+
+    private IResult Pair(HttpContext context, PairRequest request)
+    {
+        if (!PairingService.IsWellFormed(request.Pin)) return Results.BadRequest();
+        if (Authenticate(context) is not null) return Results.NoContent();
+
+        switch (pairing.TryPair(request.Pin!, request.Device))
+        {
+            case PairingResult.Paired paired:
+                SetCookie(context, paired.Token);
+                return Results.NoContent();
+            case PairingResult.WrongPin wrong:
+                return Results.Json(new { attemptsLeft = wrong.AttemptsLeft }, statusCode: StatusCodes.Status401Unauthorized);
+            case PairingResult.Locked locked:
+                var seconds = SecondsLeft(locked.Wait);
+                context.Response.Headers.RetryAfter = seconds.ToString();
+                return Results.Json(new { retryAfterSeconds = seconds }, statusCode: StatusCodes.Status429TooManyRequests);
+            default:
+                throw new InvalidOperationException("Resultado de autorização desconhecido.");
+        }
+    }
+
+    private IResult Unpair(HttpContext context)
+    {
+        if (Authenticate(context) is { } device) devices.Revoke(device.Id);
+        context.Response.Cookies.Delete(CookieName, new CookieOptions { Secure = true, Path = "/" });
+        return Results.NoContent();
+    }
+
+    /// <summary>
+    /// Só a parte pública do certificado, por isso não exige PIN. O tipo de conteúdo faz o Android
+    /// reconhecer o arquivo na tela "Instalar um certificado".
+    /// </summary>
+    private IResult DownloadCertificate() =>
+        Results.File(certificates.AuthorityFile, "application/x-x509-ca-cert", "MeuDeck.crt");
+
+    private async Task OpenSocketAsync(HttpContext context)
+    {
+        if (!context.WebSockets.IsWebSocketRequest)
+        {
+            context.Response.StatusCode = StatusCodes.Status400BadRequest;
+            return;
+        }
+        if (!HostPolicy.IsFromPanel(context.Request))
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return;
+        }
+        if (Authenticate(context) is not { } device)
+        {
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            return;
+        }
+        // O servidor também verifica a conexão: um celular sem Wi-Fi some da lista em poucos segundos.
+        using var socket = await context.WebSockets.AcceptWebSocketAsync(new WebSocketAcceptContext
+        {
+            KeepAliveInterval = TimeSpan.FromSeconds(8),
+            KeepAliveTimeout = TimeSpan.FromSeconds(8),
+        });
+        await hub.RunAsync(
+            socket, device, context.Connection.RemoteIpAddress ?? IPAddress.None, files.Version, context.RequestAborted);
+    }
+
+    private PairedDevice? Authenticate(HttpContext context) => devices.Authenticate(context.Request.Cookies[CookieName]);
+
+    private static void SetCookie(HttpContext context, string token) =>
+        context.Response.Cookies.Append(CookieName, token, new CookieOptions
+        {
+            HttpOnly = true,
+            Secure = true,
+            SameSite = SameSiteMode.Strict,
+            Path = "/",
+            MaxAge = CookieLifetime,
+        });
+
+    private static int SecondsLeft(TimeSpan wait) => (int)Math.Ceiling(wait.TotalSeconds);
+
+    private sealed record PairRequest(string? Pin, string? Device);
+}
