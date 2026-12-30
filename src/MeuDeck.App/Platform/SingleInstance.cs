@@ -23,10 +23,11 @@ internal sealed class SingleInstance : IDisposable
     }
 
     /// <summary>Devolve nulo se este processo deve encerrar e deixar o que já está aberto.</summary>
-    public static SingleInstance? TryAcquire(string version)
+    /// <param name="showOther">Falso quando ninguém pediu para ver nada: foi o Windows que abriu o app.</param>
+    public static SingleInstance? TryAcquire(string version, bool showOther)
     {
         var mutex = new Mutex(initiallyOwned: true, Name, out var isFirst);
-        if (isFirst || TryReplace(mutex, version)) return new SingleInstance(mutex, version);
+        if (isFirst || (showOther && TryReplace(mutex, version))) return new SingleInstance(mutex, version);
 
         mutex.Dispose();
         return null;

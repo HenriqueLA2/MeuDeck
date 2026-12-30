@@ -150,9 +150,43 @@ try {
     $helper = Start-Process $Exe -ArgumentList '--allow-firewall', '8443' -Wait -PassThru
     Assert ($helper.ExitCode -eq 0 -and @(Get-Rules).Count -eq 1) 'liberar de novo substitui a regra, sem duplicar'
 
+    # ---------- iniciar com o Windows ----------
+    $run = 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Run'
+    $choices = 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Explorer/StartupApproved/Run'
+    function Get-Startup { Get-ItemProperty $run -Name MeuDeck -ErrorAction Ignore | ForEach-Object MeuDeck }
+    function Get-StartupBox {
+        (Find-InWindow 'Iniciar com o Windows').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
+    }
+    function Test-Startup { (Get-StartupBox).Current.ToggleState -eq 'On' }
+
+    Assert (-not (Get-Startup) -and -not (Test-Startup)) 'o app não se põe sozinho para iniciar com o Windows'
+    (Get-StartupBox).Toggle()
+    Wait-Until { Test-Startup } 'a opção de iniciar com o Windows ligar'
+    Assert ((Get-Startup) -eq "`"$Exe`" --startup") 'ligar a opção registra este programa, só para esta conta'
+
+    # É o que o Windows anota quando a pessoa desliga o app em Configurações, Aplicativos, Inicialização.
+    if (-not (Test-Path $choices)) { New-Item $choices | Out-Null }
+    Set-ItemProperty $choices -Name MeuDeck -Type Binary -Value ([byte[]](3, 0, 0, 0, 9, 9, 9, 9, 9, 9, 9, 1))
+    Wait-Until { -not (Test-Startup) } 'a janela mostrar o que foi decidido nas Configurações do Windows'
+    (Get-StartupBox).Toggle()
+    Wait-Until { Test-Startup } 'a opção ligar de novo'
+    Assert (-not (Get-ItemProperty $choices -Name MeuDeck -ErrorAction Ignore)) 'o app respeita as Configurações do Windows'
+
+    # O que o Windows faz quando a pessoa entra na conta.
+    Get-Process MeuDeck | Stop-Process
+    Wait-Until { -not (Get-Process MeuDeck -ErrorAction Ignore) } 'o app fechar'
+    Start-Process cmd -ArgumentList "/c start `"`" $(Get-Startup)" -WindowStyle Hidden
+    Wait-Reach '0.0.0.0' 'o app iniciar com o Windows e voltar para a rede'
+    Start-Sleep 2
+    Assert (-not (Find-Window 'MeuDeck')) 'iniciado pelo Windows, o app vai direto para a bandeja'
+    Start-Process cmd -ArgumentList "/c start `"`" $(Get-Startup)" -WindowStyle Hidden -Wait
+    Start-Sleep 3
+    Assert (@(Get-Process MeuDeck).Count -eq 1 -and -not (Find-Window 'MeuDeck')) 'com o app já aberto, o Windows não o traz para a tela'
+
     # ---------- uso pelo painel ----------
     Start-Process $Exe -Wait
-    Assert (@(Get-Process MeuDeck).Count -eq 1) 'abrir de novo não cria outra cópia'
+    Wait-Until { Find-Window 'MeuDeck' } 'a janela aparecer'
+    Assert (@(Get-Process MeuDeck).Count -eq 1) 'abrir de novo não cria outra cópia, só mostra a janela'
 
     Start-FakePlayer 'Spotify'
     Wait-Until { (Read-Log) -match 'Spotify encontrado' } 'o app enxergar o Spotify'
@@ -262,6 +296,10 @@ try {
     Wait-Until { $running = @(Get-Process MeuDeck); $running.Count -eq 1 -and $running[0].Id -ne $old } 'a outra versão assumir'
     Wait-Reach '127.0.0.1' 'a outra versão ligar o servidor na mesma porta'
     Assert $true 'abrir outra versão fecha a antiga e mantém a porta'
+    Assert ((Get-Startup) -eq "`"$OtherVersion`" --startup") 'a versão aberta por último é a que inicia com o Windows'
+    (Get-StartupBox).Toggle()
+    Wait-Until { -not (Test-Startup) } 'a opção de iniciar com o Windows desligar'
+    Assert (-not (Get-Startup)) 'desligar a opção não deixa nada para trás'
     Invoke-InWindow 'Liberar no firewall'
     Wait-Reach '0.0.0.0' 'o servidor abrir para a rede'
     Assert ((Get-Rules | Get-NetFirewallApplicationFilter).Program -eq $OtherVersion) 'a rede já permitida não é perguntada de novo, só o firewall'

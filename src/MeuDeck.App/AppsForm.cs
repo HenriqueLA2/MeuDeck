@@ -9,6 +9,7 @@ namespace MeuDeck.App;
 internal sealed class AppsForm : Form
 {
     private const int ContentWidth = 440;
+    private const int MinListHeight = 120;
     private const int IconSize = 26;
     private const int IconGap = 7;
     private const int IconsPerUpdate = 12;
@@ -83,6 +84,16 @@ internal sealed class AppsForm : Form
 
     public static void Open(AllowedApps allowed, DesktopApps desktop, Icon icon) =>
         SingleDialog.Show(() => new AppsForm(allowed, desktop, icon));
+
+    /// <summary>Com a tela muito ampliada, a lista encolhe para os botões continuarem à vista.</summary>
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        var excess = Height - Screen.FromControl(this).WorkingArea.Height;
+        if (excess <= 0) return;
+        _list.Height = Math.Max(LogicalToDeviceUnits(MinListHeight), _list.Height - excess);
+        CenterToScreen();
+    }
 
     protected override async void OnShown(EventArgs e)
     {

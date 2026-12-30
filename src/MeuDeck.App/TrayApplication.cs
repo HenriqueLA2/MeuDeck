@@ -15,14 +15,18 @@ internal sealed class TrayApplication : ApplicationContext, IDesktopNotifier
     private readonly Icon _icon;
     private readonly NotifyIcon _tray;
     private readonly ToolStripMenuItem _phonesInfo = new() { Enabled = false };
+    private readonly ToolStripMenuItem _startup = new("Iniciar com o Windows");
     private readonly DeckController _controller;
     private readonly DesktopApps _desktop;
     private readonly ConnectForm _form;
-    private bool _explainedTray;
+    private readonly string _explainedTrayMark;
+    private string? _knownProblem;
     private bool _disposed;
 
-    public TrayApplication(SingleInstance instance, string dataFolder)
+    /// <param name="showWindow">Falso quando o Windows abre o app sozinho: ele vai direto para a bandeja.</param>
+    public TrayApplication(SingleInstance instance, string dataFolder, bool showWindow)
     {
+        _explainedTrayMark = Path.Combine(dataFolder, "tray-explained");
         using (var stream = typeof(TrayApplication).Assembly.GetManifestResourceStream("MeuDeck.ico")!) _icon = new Icon(stream);
         DesktopApps desktop = null!;
         _controller = new DeckController(new DeckRuntime(new DeckRuntimeOptions
@@ -51,19 +55,30 @@ internal sealed class TrayApplication : ApplicationContext, IDesktopNotifier
         {
             if (e.Button == MouseButtons.Left) ShowForm();
         };
+        _tray.BalloonTipClicked += (_, _) => ShowForm();
         _form.VisibleChanged += (_, _) => ExplainTray();
 
         _controller.Changed += () => OnUiThread(RefreshAll);
         _controller.Runtime.Actions.Pressed += (button, _) => OnUiThread(() => _form.ShowLastPress(button));
+        _controller.Runtime.Pairing.Paired += device => NotifyIfHidden(
+            "Celular autorizado", $"{device.Name} agora controla este PC. Se não foi você, remova-o na janela do MeuDeck.");
+        _controller.Runtime.Pairing.LockedOut += _ => NotifyIfHidden(
+            "PIN errado várias vezes", "Alguém na sua rede tentou conectar um celular. As tentativas ficam suspensas por um tempo.");
         instance.OnShowRequested(() => OnUiThread(ShowForm));
         instance.OnCloseRequested(() => OnUiThread(ExitThread));
 
-        ShowForm();
+        if (showWindow) ShowForm();
         _ = _controller.ApplyAsync();
     }
 
     public void Notify(string title, string message) =>
         OnUiThread(() => _tray.ShowBalloonTip(3000, title, message, ToolTipIcon.Info));
+
+    /// <summary>Com a janela aberta, a própria janela já mostra o que aconteceu.</summary>
+    private void NotifyIfHidden(string title, string message) => OnUiThread(() =>
+    {
+        if (!_form.Visible) Notify(title, message);
+    });
 
     protected override void Dispose(bool disposing)
     {
@@ -83,9 +98,10 @@ internal sealed class TrayApplication : ApplicationContext, IDesktopNotifier
 
     private ContextMenuStrip CreateMenu()
     {
-        var open = new ToolStripMenuItem("Conectar celular", null, (_, _) => ShowForm());
+        var open = new ToolStripMenuItem("Abrir o MeuDeck", null, (_, _) => ShowForm());
         open.Font = new Font(open.Font, FontStyle.Bold);
-        return new ContextMenuStrip
+        _startup.Click += (_, _) => _form.SetStartup(!_startup.Checked);
+        var menu = new ContextMenuStrip
         {
             Items =
             {
@@ -94,6 +110,8 @@ internal sealed class TrayApplication : ApplicationContext, IDesktopNotifier
                 new ToolStripSeparator(),
                 new ToolStripMenuItem("Escolher aplicativos", null, (_, _) => AppsForm.Open(_controller.Runtime.Apps, _desktop, _icon)),
                 new ToolStripMenuItem("Configurar OBS", null, (_, _) => ObsForm.Open(_controller.Runtime.ObsConfiguration, _icon)),
+                _startup,
+                new ToolStripSeparator(),
                 new ToolStripMenuItem("Copiar diagnóstico", null, (_, _) => CopyDiagnostics()),
                 new ToolStripMenuItem("Salvar certificado para o celular", null, (_, _) => SaveCertificate()),
                 new ToolStripMenuItem("Abrir pasta de dados", null, (_, _) => OpenDataFolder()),
@@ -101,6 +119,8 @@ internal sealed class TrayApplication : ApplicationContext, IDesktopNotifier
                 new ToolStripMenuItem("Sair", null, (_, _) => ExitThread()),
             },
         };
+        menu.Opening += (_, _) => _startup.Checked = WindowsStartup.IsEnabled;
+        return menu;
     }
 
     private void RefreshAll()
@@ -113,6 +133,12 @@ internal sealed class TrayApplication : ApplicationContext, IDesktopNotifier
             1 => $"Conectado: {names[0]}",
             _ => $"{names.Count} celulares conectados",
         };
+        _tray.Text = $"MeuDeck{Environment.NewLine}{_phonesInfo.Text}";
+
+        // Com a janela fechada, uma falha ao ligar passaria despercebida.
+        var problem = _controller.Readiness == Readiness.Failed ? _controller.Problem : null;
+        if (problem is not null && problem != _knownProblem) NotifyIfHidden("O MeuDeck não ligou", problem);
+        _knownProblem = problem;
     }
 
     private void ShowForm()
@@ -126,8 +152,15 @@ internal sealed class TrayApplication : ApplicationContext, IDesktopNotifier
     /// <summary>Na primeira vez que a janela fecha, conta que o app continua rodando.</summary>
     private void ExplainTray()
     {
-        if (_form.Visible || _explainedTray) return;
-        _explainedTray = true;
+        if (_form.Visible || File.Exists(_explainedTrayMark)) return;
+        try
+        {
+            File.Create(_explainedTrayMark).Dispose();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Sem a marca, a explicação só aparece de novo na próxima vez.
+        }
         Notify("O MeuDeck continua aberto", "Ele fica no ícone ao lado do relógio. Para fechar, use o menu do ícone.");
     }
 

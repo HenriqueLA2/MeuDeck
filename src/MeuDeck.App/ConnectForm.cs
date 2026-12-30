@@ -7,16 +7,20 @@ using MeuDeck.Core.Obs;
 
 namespace MeuDeck.App;
 
-/// <summary>Janela para conectar um celular: QR code, PIN e o que falta resolver no PC.</summary>
+/// <summary>Janela principal: conectar um celular, o que falta resolver no PC e as poucas opções do app.</summary>
 internal sealed class ConnectForm : Form
 {
     private const int TextWidth = 330;
+    private const int StepWidth = 370;
     private const int NameWidth = 170;
+    private const int CodeSize = 244;
+    private const int ListHeight = 106;
 
     private readonly DeckController _controller;
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 1000 };
-    private readonly QrCodeView _qr = new() { Size = new Size(280, 280), Margin = new Padding(0, 0, 24, 8) };
-    private readonly ComboBox _addresses = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 280, Visible = false };
+    private readonly QrCodeView _qr = new() { Size = new Size(CodeSize, CodeSize), Margin = new Padding(3, 0, 24, 8) };
+    private readonly ComboBox _addresses = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = CodeSize, Visible = false };
+    private readonly Label _title = new() { AutoSize = true, Font = new Font("Segoe UI Semibold", 17f), Margin = new Padding(0, 0, 0, 10) };
     private readonly Label _address = CreateText();
     private readonly LinkLabel _copyAddress = CreateLink("Copiar endereço");
     private readonly Label _pin = new()
@@ -35,6 +39,7 @@ internal sealed class ConnectForm : Form
     private readonly LinkLabel _configureObs = CreateLink("Configurar OBS");
     private readonly Label _networksTitle = CreateHeading("Redes permitidas");
     private readonly TableLayoutPanel _networks = CreateList();
+    private readonly CheckBox _startup = new() { AutoSize = true, Margin = new Padding(4, 0, 0, 0), Text = "Iniciar com o Windows" };
 
     public ConnectForm(DeckController controller, DesktopApps desktop, Icon icon)
     {
@@ -42,6 +47,7 @@ internal sealed class ConnectForm : Form
         SuspendLayout();
         AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
+        AutoScroll = true;
         AutoSize = true;
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
         FormBorderStyle = FormBorderStyle.FixedSingle;
@@ -59,6 +65,8 @@ internal sealed class ConnectForm : Form
         _chooseApps.LinkClicked += (_, _) => BeginInvoke(() => AppsForm.Open(_controller.Runtime.Apps, desktop, icon));
         _configureObs.LinkClicked += (_, _) => BeginInvoke(() => ObsForm.Open(_controller.Runtime.ObsConfiguration, icon));
         _addresses.SelectedIndexChanged += (_, _) => RefreshView();
+        // E não no clique: um leitor de tela marca a caixa sem clicar nela.
+        _startup.CheckedChanged += (_, _) => SetStartup(_startup.Checked);
         _fix.Click += async (_, _) => await FixAsync();
         _timer.Tick += (_, _) =>
         {
@@ -89,6 +97,15 @@ internal sealed class ConnectForm : Form
         }
     }
 
+    /// <summary>Liga ou desliga a abertura junto com o Windows.</summary>
+    public void SetStartup(bool enabled)
+    {
+        if (enabled == WindowsStartup.IsEnabled) return;
+        if (!WindowsStartup.TrySet(enabled))
+            MessageBox.Show("O Windows não deixou mudar esta opção neste PC.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+        RefreshView();
+    }
+
     public void ShowLastPress(DeckButton button)
     {
         _lastPress.Text = $"Último toque: {button.Name}, às {DateTime.Now:HH:mm:ss}.";
@@ -117,6 +134,18 @@ internal sealed class ConnectForm : Form
         ShowApps();
         ShowObs();
         ShowNetworks();
+        _startup.Checked = WindowsStartup.IsEnabled; // também muda pelas Configurações do Windows
+        MaximumSize = Screen.FromControl(this).WorkingArea.Size; // com a tela muito ampliada, o conteúdo rola
+    }
+
+    /// <summary>A janela cresce quando chega um celular ou uma rede, mas sem passar da borda da tela.</summary>
+    protected override void OnSizeChanged(EventArgs e)
+    {
+        base.OnSizeChanged(e);
+        if (!IsHandleCreated || WindowState != FormWindowState.Normal) return;
+        var area = Screen.FromControl(this).WorkingArea;
+        Location = new Point(
+            Math.Max(area.Left, Math.Min(Left, area.Right - Width)), Math.Max(area.Top, Math.Min(Top, area.Bottom - Height)));
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
@@ -197,9 +226,14 @@ internal sealed class ConnectForm : Form
     {
         var devices = _controller.Runtime.Devices;
         var connected = _controller.Runtime.Hub.Phones.Select(phone => phone.DeviceId).ToHashSet();
-        ShowList(_phones, [.. devices.Devices.Select(device => connected.Contains(device.Id)
-            ? new ListItem(device.Id, device.Name, "conectado agora", IsActive: true)
-            : new ListItem(device.Id, device.Name, "visto em " + FormatDate(device.LastSeenAt), IsActive: false))], devices.Revoke);
+        var items = devices.Devices
+            .OrderByDescending(device => connected.Contains(device.Id)).ThenByDescending(device => device.LastSeenAt)
+            .Select(device => connected.Contains(device.Id)
+                ? new ListItem(device.Id, device.Name, "conectado agora", IsActive: true)
+                : new ListItem(device.Id, device.Name, "visto em " + FormatDate(device.LastSeenAt), IsActive: false))
+            .ToList();
+        ShowList(_phones, items, devices.Revoke);
+        _title.Text = items.Count == 0 ? "Conecte seu celular" : "Conectar outro celular";
     }
 
     private void ShowApps() => _apps.Text = _controller.Runtime.Apps.All.Count switch
@@ -260,6 +294,12 @@ internal sealed class ConnectForm : Form
             list.Controls.Add(Place(situation), 1, row);
             list.Controls.Add(Place(link), 2, row);
         }
+        // Uma lista comprida rola, em vez de esticar a janela para fora da tela.
+        var limit = LogicalToDeviceUnits(ListHeight);
+        var isLong = list.GetPreferredSize(Size.Empty).Height > limit;
+        list.Padding = new Padding(0, 0, isLong ? SystemInformation.VerticalScrollBarWidth : 0, 0);
+        list.MaximumSize = new Size(0, limit);
+        list.AutoScroll = isLong;
         list.ResumeLayout();
 
         Control Place(Control control, int width = TextWidth)
@@ -279,10 +319,7 @@ internal sealed class ConnectForm : Form
         left.Controls.AddRange([_qr, _addresses, _address, _copyAddress]);
 
         var right = CreateColumn();
-        right.Controls.Add(new Label
-        {
-            AutoSize = true, Font = new Font("Segoe UI Semibold", 17f), Margin = new Padding(0, 0, 0, 10), Text = "Conecte seu celular",
-        });
+        right.Controls.Add(_title);
         string[] steps =
         [
             "Deixe o celular no mesmo Wi-Fi do PC.",
@@ -290,7 +327,7 @@ internal sealed class ConnectForm : Form
             "O Chrome avisa que a conexão não é particular. Toque em Avançado e depois no link para continuar.",
             "Digite este PIN:",
         ];
-        for (var i = 0; i < steps.Length; i++) right.Controls.Add(CreateText($"{i + 1}. {steps[i]}"));
+        for (var i = 0; i < steps.Length; i++) right.Controls.Add(CreateText($"{i + 1}. {steps[i]}", StepWidth));
         right.Controls.AddRange([_pin, _renewPin]);
         _renewPin.Margin = new Padding(20, 0, 0, 0);
 
@@ -310,7 +347,10 @@ internal sealed class ConnectForm : Form
         _apps.Margin = new Padding(0, 0, 14, 0);
         apps.Controls.AddRange([_apps, _chooseApps]);
         phones.Controls.AddRange(
-            [CreateHeading("Celulares autorizados"), _phones, _lastPress, CreateHeading("Aplicativos"), apps]);
+        [
+            CreateHeading("Celulares autorizados"), _phones, _lastPress, CreateHeading("Aplicativos"), apps,
+            CreateText("Para organizar as teclas, segure uma no celular."),
+        ]);
         var others = CreateColumn();
         _obs.Margin = new Padding(0, 8, 0, 4);
         _obs.MaximumSize = new Size(290, 0);
@@ -319,13 +359,27 @@ internal sealed class ConnectForm : Form
         details.Controls.Add(phones, 0, 0);
         details.Controls.Add(others, 1, 0);
 
-        var layout = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, Dock = DockStyle.Fill };
+        var version = CreateText($"MeuDeck {Application.ProductVersion.Split('+')[0]}");
+        version.Anchor = AnchorStyles.Right;
+        version.ForeColor = SystemColors.GrayText;
+        version.Margin = Padding.Empty;
+        var footer = new TableLayoutPanel
+        {
+            Anchor = AnchorStyles.Left | AnchorStyles.Right, AutoSize = true, ColumnCount = 2, Margin = new Padding(0, 18, 0, 0),
+        };
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); // empurra a versão para a direita
+        footer.Controls.Add(_startup, 0, 0);
+        footer.Controls.Add(version, 1, 0);
+
+        // Sem encaixar nas bordas: é o que deixa a janela rolar quando não cabe na tela.
+        var layout = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, Location = new Point(Padding.Left, Padding.Top) };
         layout.Controls.Add(left, 0, 0);
         layout.Controls.Add(right, 1, 0);
-        layout.Controls.Add(status, 0, 1);
-        layout.Controls.Add(details, 0, 2);
-        layout.SetColumnSpan(status, 2);
-        layout.SetColumnSpan(details, 2);
+        foreach (var (row, part) in new Control[] { status, details, footer }.Index())
+        {
+            layout.Controls.Add(part, 0, row + 1);
+            layout.SetColumnSpan(part, 2);
+        }
         return layout;
     }
 
@@ -339,9 +393,9 @@ internal sealed class ConnectForm : Form
         AutoSize = true, Font = new Font("Segoe UI Semibold", 10.5f), Margin = new Padding(0, 16, 0, 0), Text = text,
     };
 
-    private static Label CreateText(string text = "") => new()
+    private static Label CreateText(string text = "", int width = TextWidth) => new()
     {
-        AutoSize = true, MaximumSize = new Size(TextWidth, 0), Margin = new Padding(0, 0, 0, 8), Text = text, UseMnemonic = false,
+        AutoSize = true, MaximumSize = new Size(width, 0), Margin = new Padding(0, 0, 0, 8), Text = text, UseMnemonic = false,
     };
 
     private static LinkLabel CreateLink(string text) => new()

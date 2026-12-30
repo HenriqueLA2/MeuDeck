@@ -40,6 +40,12 @@ public sealed class PairingService(
 
     public event Action? Changed;
 
+    /// <summary>Um celular novo ganhou acesso ao PC.</summary>
+    public event Action<PairedDevice>? Paired;
+
+    /// <summary>Muitos erros seguidos: as tentativas ficam suspensas por este tempo.</summary>
+    public event Action<TimeSpan>? LockedOut;
+
     public static bool IsWellFormed(string? pin) => pin is { Length: 6 } && pin.All(char.IsAsciiDigit);
 
     public PairingResult TryPair(string pin, string? deviceName)
@@ -70,6 +76,8 @@ public sealed class PairingService(
             }
         }
         Changed?.Invoke();
+        if (result is PairingResult.Paired paired) Paired?.Invoke(paired.Device);
+        if (result is PairingResult.Locked locked) LockedOut?.Invoke(locked.Wait);
         return result;
     }
 

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net.NetworkInformation;
 using System.Net.WebSockets;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
@@ -100,6 +101,7 @@ public sealed class ObsStudio(Func<ObsSettings> readSettings, TimeSpan retryDela
     {
         if (settings is ObsSettings.NotFound) return ObsStatus.NotFound;
         if (settings is not ObsSettings.Ready ready) return ObsStatus.ServerDisabled;
+        if (!IsListening(ready.Port)) return ObsStatus.Closed;
         try
         {
             await using var connection = await ObsConnection.OpenAsync(ready.Port, ready.Password, cancellation);
@@ -115,6 +117,22 @@ public sealed class ObsStudio(Func<ObsSettings> readSettings, TimeSpan retryDela
             if (State.Status != ObsStatus.Closed) LogFailure(ex);
         }
         return ObsStatus.Closed;
+    }
+
+    /// <summary>
+    /// O OBS passa a maior parte do dia fechado. Perguntar ao sistema sai bem mais barato que tentar conectar
+    /// e tratar a recusa a cada poucos segundos.
+    /// </summary>
+    private static bool IsListening(int port)
+    {
+        try
+        {
+            return IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(listener => listener.Port == port);
+        }
+        catch (NetworkInformationException)
+        {
+            return true; // sem a resposta do sistema, resta tentar
+        }
     }
 
     /// <summary>

@@ -1,20 +1,30 @@
 # MeuDeck
 
-Transforma um celular Android em um painel de botões que controla um PC com Windows 11 pela rede
-local. No PC, um único `.exe` na bandeja do sistema; no celular, só o navegador.
+Transforma um celular Android em um painel de botões que controla um PC com Windows 11 pelo Wi-Fi de casa.
+No PC, um único `.exe` na bandeja do sistema. No celular, só o navegador.
 
-> Em desenvolvimento. A conexão, o Spotify, o OBS, os aplicativos e a edição pelo celular estão prontos.
-> Falta iniciar junto com o Windows e o acabamento final.
+![O painel no celular: à esquerda, em uso; à direita, sendo organizado](docs/painel.webp)
 
-## Como usar
+- **Spotify:** tocar, pausar, próxima e anterior, com a capa e o nome da música.
+- **OBS:** troca de cena, com destaque para a que está no ar.
+- **Aplicativos:** abre ou, se já estiver aberto, traz a janela para a frente.
+- **Do seu jeito:** teclas e páginas são criadas, editadas e arrastadas no próprio celular.
 
-1. Abra o `MeuDeck.exe` e clique em **Permitir nesta rede**. O Windows pede permissão uma vez.
-2. No celular, no mesmo Wi-Fi, aponte a câmera para o QR code e abra o link.
-3. O Chrome avisa que a conexão não é particular. Toque em **Avançado** e no link para continuar.
-4. Digite o PIN mostrado no PC.
+## Instalar
 
-O aviso aparece porque o certificado é criado pelo seu próprio PC. Para removê-lo e instalar o painel
+1. Guarde o `MeuDeck.exe` em uma pasta fixa, como **Documentos**, e abra.
+2. Se aparecer "O Windows protegeu o computador", clique em **Mais informações** e em **Executar assim
+   mesmo**. O aviso vem porque o programa não tem uma assinatura digital paga.
+3. Clique em **Permitir nesta rede**. O Windows pede uma confirmação, só desta vez.
+4. No celular, no mesmo Wi-Fi, aponte a câmera para o QR code e abra o link.
+5. O Chrome avisa que a conexão não é particular. Toque em **Avançado** e no link para continuar.
+6. Digite o PIN mostrado no PC.
+
+O aviso do Chrome aparece porque o certificado é criado pelo seu próprio PC. Para tirá-lo e instalar o painel
 como app, abra **Ajustes** no painel e siga **Remover o aviso do Chrome**.
+
+Para não precisar abrir o MeuDeck todo dia, marque **Iniciar com o Windows** na janela dele. Ele passa a abrir
+sozinho, direto na bandeja.
 
 ## Organizar as teclas
 
@@ -46,7 +56,7 @@ mais novo e ligar o servidor dele uma vez:
 
 A senha não precisa ser digitada: o MeuDeck lê a configuração do próprio OBS, sem alterar nada nela. Se
 o OBS estiver em modo portátil, que guarda a configuração em outra pasta, informe a porta e a senha em
-**Configurar OBS**, no menu do ícone na bandeja.
+**Configurar OBS**.
 
 ## Aplicativos
 
@@ -57,10 +67,27 @@ Tocar abre o aplicativo ou, se ele já estiver aberto, traz a janela dele para a
 aberto, a tecla fica acesa e com um traço embaixo, como na barra de tarefas. Para um programa que não está
 no Menu Iniciar, use **Adicionar outro programa**.
 
+## Atualizar
+
+1. No ícone da bandeja, ao lado do relógio, clique com o botão direito e em **Sair**.
+2. Salve o `MeuDeck.exe` novo no lugar do antigo, com o mesmo nome, e abra.
+
+PIN, celulares, teclas e páginas continuam. O painel aberto no celular se atualiza sozinho.
+
+## Remover
+
+1. Na janela do MeuDeck, desmarque **Iniciar com o Windows**. No ícone da bandeja, clique em **Sair**.
+2. Apague o `MeuDeck.exe` e a pasta `%AppData%\MeuDeck`.
+3. Em **Segurança do Windows**, **Firewall e proteção de rede**, **Permitir um aplicativo pelo firewall**,
+   remova **MeuDeck (painel no celular)**.
+4. Se você instalou o certificado no celular, remova-o nas configurações de segurança do Android, em
+   **Credenciais confiáveis**, aba **Usuário**.
+
 ## Se algo não funcionar
 
 | O que acontece | O que fazer |
 | --- | --- |
+| O MeuDeck não abre com o Windows | Veja se ele não está desligado em **Configurações**, **Aplicativos**, **Inicialização**. Se você mudou o `.exe` de pasta, abra-o uma vez no lugar novo. |
 | As teclas do Spotify ficam apagadas | Abra o app do Spotify e toque uma música: antes disso o Windows não o enxerga. Se continuar, ative nas configurações dele a sobreposição das teclas de mídia. |
 | As cenas do OBS não aparecem | Veja a parte **OBS Studio** na janela do MeuDeck: ela diz o que falta. |
 | Uma cena do OBS fica apagada | O OBS está fechado, ou a cena é de outra coleção de cenas. Se ela não existe mais em nenhuma, exclua a tecla pelo celular. |
@@ -79,7 +106,8 @@ no Menu Iniciar, use **Adicionar outro programa**.
   do PC. O Windows pode continuar tratando a rede como pública, que é o recomendado.
 - **Só rede local.** O firewall e o próprio servidor recusam quem não está na mesma sub-rede.
 - **PIN com bloqueio.** Depois de cinco erros, a espera entre tentativas cresce até 15 minutos. O
-  celular troca o PIN por uma chave própria, que pode ser removida na janela do PC.
+  celular troca o PIN por uma chave própria, que pode ser removida na janela do PC. Quando um celular novo
+  entra ou alguém erra o PIN várias vezes, o PC avisa.
 - **Só ações cadastradas.** O celular envia o identificador de um botão. O que ele executa está no PC,
   e não existe um tipo de ação para comandos livres.
 - **Editar não abre brechas.** Ao montar uma tecla, o celular escolhe em uma lista de ações oferecida pelo PC
@@ -91,8 +119,9 @@ no Menu Iniciar, use **Adicionar outro programa**.
 - **Certificado restrito.** A autoridade criada pelo MeuDeck só vale para endereços de rede local.
   Mesmo que a chave vazasse, não serviria para imitar um site.
 
-Os dados ficam em `%AppData%\MeuDeck`. O PIN, as chaves e a senha do OBS, se você a digitar, são
-criptografados com a conta do Windows.
+O programa roda sem privilégios de administrador; só a liberação no firewall os pede, uma vez. Os dados ficam
+em `%AppData%\MeuDeck`. O PIN, as chaves e a senha do OBS, se você a digitar, são criptografados com a conta
+do Windows. Nada sai da sua rede.
 
 ## Desenvolvimento
 
@@ -108,8 +137,9 @@ cd tests/panel && npm ci && npm test               # painel em um celular simula
 | Pasta | Conteúdo |
 | --- | --- |
 | `src/MeuDeck.Core` | Servidor HTTPS, segurança, configuração e o painel em `wwwroot`. Roda em qualquer sistema. |
-| `src/MeuDeck.App` | O que só existe no Windows: bandeja, janelas, firewall, abertura de aplicativos e criptografia da conta. |
+| `src/MeuDeck.App` | O que só existe no Windows: bandeja, janelas, firewall, início com o sistema, abertura de aplicativos e criptografia da conta. |
 | `tests` | Testes automáticos. O `windows/smoke.ps1` testa o `.exe` em um Windows de verdade, com um OBS de verdade e um player de mentira no lugar do Spotify. |
 
 O painel usa a fonte [B612](https://b612-font.com) (licença OFL) e ícones [Lucide](https://lucide.dev)
-(licença ISC). Os textos completos estão em `src/MeuDeck.Core/wwwroot/licenses.txt`.
+(licença ISC). O programa inclui o [QRCoder](https://github.com/Shane32/QRCoder) e o .NET (licença MIT). Os textos
+completos estão em `src/MeuDeck.Core/wwwroot/licenses.txt` e no painel, em **Ajustes**.

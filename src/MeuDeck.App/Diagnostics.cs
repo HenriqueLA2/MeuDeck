@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text;
+using MeuDeck.App.Platform;
 
 namespace MeuDeck.App;
 
@@ -13,6 +14,7 @@ internal static class Diagnostics
             .AppendLine($"MeuDeck {Application.ProductVersion}")
             .AppendLine($"Sistema: {RuntimeInformation.OSDescription}, {RuntimeInformation.FrameworkDescription}")
             .AppendLine($"Situação: {controller.Readiness}")
+            .AppendLine($"Inicia com o Windows: {(WindowsStartup.IsEnabled ? "sim" : "não")}")
             .AppendLine($"Servidor: {runtime.Server.Status}, porta {runtime.Server.Port}")
             .AppendLine($"Firewall: {controller.FirewallDetails}")
             .AppendLine("Redes: " + JoinOrNone(runtime.Lan.Addresses.Select(lan =>

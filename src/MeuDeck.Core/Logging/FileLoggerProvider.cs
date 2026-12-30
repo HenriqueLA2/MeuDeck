@@ -8,6 +8,8 @@ public sealed class FileLoggerProvider(string folder, TimeProvider time) : ILogg
 {
     private const int FilesToKeep = 7;
     private const int LinesToKeep = 150;
+    /// <summary>Muito além de um dia normal. Sem limite, um aparelho insistente na rede encheria o disco.</summary>
+    private const long MaxBytesPerDay = 5 * 1024 * 1024;
 
     private readonly Lock _gate = new();
     private readonly Queue<string> _recent = new();
@@ -48,7 +50,8 @@ public sealed class FileLoggerProvider(string folder, TimeProvider time) : ILogg
             if (_recent.Count > LinesToKeep) _recent.Dequeue();
             try
             {
-                WriterFor(DateOnly.FromDateTime(now.DateTime)).WriteLine(line);
+                var writer = WriterFor(DateOnly.FromDateTime(now.DateTime));
+                if (writer.BaseStream.Length < MaxBytesPerDay) writer.WriteLine(line);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

@@ -1,4 +1,4 @@
-using System.Buffers;
+using System.Globalization;
 using System.Net;
 using System.Text;
 using MeuDeck.Core.Network;
@@ -72,11 +72,12 @@ internal sealed class ConnectionGate(LanMonitor lan, HostPolicy hosts, ILogger<C
         var host = request.Split("\r\n")
             .Where(line => line.StartsWith("Host:", StringComparison.OrdinalIgnoreCase))
             .Select(line => line[5..].Trim())
-            .FirstOrDefault("");
-        var name = host.Split(':')[0];
+            .FirstOrDefault("")
+            .Split(':');
 
-        var response = hosts.IsAllowedHost(name)
-            ? $"HTTP/1.1 307 Temporary Redirect\r\nLocation: https://{host}/\r\n"
+        // O nome precisa ser deste PC e a porta, um número: nada mais do pedido volta na resposta.
+        var response = host is [var name, var port] && hosts.IsAllowedHost(name) && ushort.TryParse(port, NumberStyles.None, null, out _)
+            ? $"HTTP/1.1 307 Temporary Redirect\r\nLocation: https://{name}:{port}/\r\n"
             : "HTTP/1.1 400 Bad Request\r\n";
         await connection.Transport.Output.WriteAsync(
             Encoding.ASCII.GetBytes($"{response}Content-Length: 0\r\nConnection: close\r\n\r\n"), cancellation);

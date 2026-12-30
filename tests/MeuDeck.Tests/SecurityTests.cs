@@ -1,5 +1,7 @@
 using System.Text.Json.Nodes;
+using MeuDeck.Core.Logging;
 using MeuDeck.Core.Security;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace MeuDeck.Tests;
@@ -39,6 +41,44 @@ public sealed class SecurityTests
 
         Assert.Equal([4, 3, 2, 1], left);
         Assert.IsType<PairingResult.Locked>(pairing.TryPair(WrongPin(pairing.Pin), "x"));
+    }
+
+    /// <summary>Com a janela fechada, é por estes avisos que o dono do PC fica sabendo.</summary>
+    [Fact]
+    public async Task Avisa_uma_vez_quando_um_celular_entra_e_quando_os_erros_bloqueiam()
+    {
+        await using var test = new TestRuntime();
+        var pairing = test.Runtime.Pairing;
+        List<string> news = [];
+        pairing.Paired += device => news.Add($"entrou {device.Name}");
+        pairing.LockedOut += wait => news.Add($"bloqueio de {wait.TotalSeconds} s");
+
+        for (var i = 0; i < 4; i++) pairing.TryPair(WrongPin(pairing.Pin), "x");
+        Assert.Empty(news);
+        for (var i = 0; i < 10; i++) pairing.TryPair(WrongPin(pairing.Pin), "x"); // insistir durante o bloqueio não conta
+        test.Time.Advance(TimeSpan.FromSeconds(31));
+        pairing.TryPair(pairing.Pin, "Meu celular");
+        Assert.Equal(["bloqueio de 30 s", "entrou Meu celular"], news);
+    }
+
+    [Fact]
+    public void Registro_para_de_crescer_mas_o_diagnostico_continua_em_dia()
+    {
+        var folder = Directory.CreateTempSubdirectory("meudeck-registro-").FullName;
+        try
+        {
+            using var log = new FileLoggerProvider(folder, TimeProvider.System);
+            var logger = log.CreateLogger("Teste");
+            var line = new string('x', 10_000);
+            for (var i = 0; i < 1000; i++) logger.LogWarning("{Texto} {Numero}", line, i);
+
+            Assert.InRange(new FileInfo(Assert.Single(Directory.GetFiles(folder))).Length, 5_000_000, 5_300_000);
+            Assert.EndsWith(" 999", log.RecentLines[^1]);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
     }
 
     [Fact]

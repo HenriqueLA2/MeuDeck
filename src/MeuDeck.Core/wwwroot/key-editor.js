@@ -196,17 +196,18 @@ export class KeyEditor {
         ({ element: cell(name, label, icon(name)), text: searchable(`${label} ${words} ${title}`) }));
       return { cells, element: h('section', { class: 'group' }, h('h3', {}, title), h('div', { class: 'cells' }, cells.map(({ element }) => element))) };
     });
+    const own = offer.iconImage && h('section', { class: 'group' }, h('h3', {}, 'Do próprio aplicativo'),
+      h('div', { class: 'cells' }, cell(APP_ICON, 'Ícone do próprio aplicativo', h('img', { src: offer.iconImage, alt: '' }))));
     const nothing = h('p', { class: 'hint', hidden: true }, 'Nenhum ícone com esse nome. Tente outra palavra.');
     const filter = ({ target }) => {
       const terms = searchable(target.value).split(' ').filter(Boolean);
+      if (own) own.hidden = terms.length > 0; // quem está buscando quer outro
       for (const section of sections) {
         for (const { element, text } of section.cells) element.hidden = !terms.every((term) => text.includes(` ${term}`));
         section.element.hidden = section.cells.every(({ element }) => element.hidden);
       }
       nothing.hidden = !sections.every(({ element }) => element.hidden);
     };
-    const own = offer.iconImage && h('section', { class: 'group' }, h('h3', {}, 'Do próprio aplicativo'),
-      h('div', { class: 'cells' }, cell(APP_ICON, 'Ícone do próprio aplicativo', h('img', { src: offer.iconImage, alt: '' }))));
     this.#sheet.show('Ícone', { back: () => this.#showForm() },
       h('div', { class: 'search' }, icon('search'),
         h('input', { type: 'search', 'aria-label': 'Buscar um ícone', placeholder: 'Buscar: microfone, jogo, casa', autocomplete: 'off', enterkeyhint: 'search', oninput: filter })),

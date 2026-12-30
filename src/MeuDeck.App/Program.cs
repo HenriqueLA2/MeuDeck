@@ -12,8 +12,10 @@ internal static class Program
         // Cópia com privilégios de administrador, aberta só para criar a regra do firewall.
         if (args is [Firewall.ElevatedArgument, var port]) return Firewall.RunElevated(port);
 
-        using var instance = SingleInstance.TryAcquire(Application.ProductVersion);
+        var isStartup = args is [WindowsStartup.Argument];
+        using var instance = SingleInstance.TryAcquire(Application.ProductVersion, showOther: !isStartup);
         if (instance is null) return 0;
+        WindowsStartup.FollowThisFile();
 
         ApplicationConfiguration.Initialize();
         Application.SetColorMode(SystemColorMode.System);
@@ -21,7 +23,7 @@ internal static class Program
         Application.ThreadException += (_, e) => ReportCrash(dataFolder, e.Exception);
         AppDomain.CurrentDomain.UnhandledException += (_, e) => ReportCrash(dataFolder, (Exception)e.ExceptionObject);
 
-        using var app = new TrayApplication(instance, dataFolder);
+        using var app = new TrayApplication(instance, dataFolder, showWindow: !isStartup);
         Application.Run(app);
         return 0;
     }

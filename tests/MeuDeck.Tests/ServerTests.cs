@@ -199,8 +199,12 @@ public sealed class ServerTests : IAsyncLifetime
     [Fact]
     public async Task Endereco_digitado_sem_https_e_redirecionado()
     {
-        Assert.StartsWith("HTTP/1.1 307", await SendPlainHttpAsync($"127.0.0.1:{_test.Runtime.Server.Port}"));
-        Assert.StartsWith("HTTP/1.1 400", await SendPlainHttpAsync("site-malicioso.example"));
+        var port = _test.Runtime.Server.Port;
+        var redirect = await SendPlainHttpAsync($"127.0.0.1:{port}");
+        Assert.StartsWith("HTTP/1.1 307", redirect);
+        Assert.Contains($"Location: https://127.0.0.1:{port}/\r\n", redirect);
+        foreach (var host in new[] { "site-malicioso.example", $"site-malicioso.example:{port}", $"127.0.0.1:{port}\nX-Extra: 1", "127.0.0.1:+80", "" })
+            Assert.StartsWith("HTTP/1.1 400", await SendPlainHttpAsync(host));
     }
 
     [Fact]

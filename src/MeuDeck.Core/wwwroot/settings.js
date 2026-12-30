@@ -64,7 +64,7 @@ export class Settings {
         h('div', { class: 'row' }, h('strong', {}, 'Conexão'), this.#connectionText),
         this.#installRow(),
         action('Desconectar este celular', 'Para voltar, será preciso digitar o PIN.', () => this.#showUnpair(), 'danger'),
-        h('a', { class: 'fine-print', href: '/licenses.txt', target: '_blank' }, 'Licenças da fonte e dos ícones')));
+        h('a', { class: 'fine-print', href: '/licenses.txt', target: '_blank' }, 'Licenças dos componentes')));
   }
 
   #installRow() {

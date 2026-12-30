@@ -85,6 +85,11 @@ describe('edição do painel no celular', { concurrency: false }, () => {
     await page.tap('.offer:has-text("Navegador")');
     assert.equal(await page.inputValue('.workbench input'), 'Meu atalho');
     await page.waitForSelector('.preview .icon img');
+    await page.tap('.choice:has-text("Ícone")');
+    await page.waitForSelector('.cell[aria-label="Ícone do próprio aplicativo"][aria-pressed="true"]');
+    await page.fill('.search input', 'foguete');
+    assert.deepEqual(await page.$$eval('.cell', (cells) => cells.filter((cell) => cell.checkVisibility()).map((cell) => cell.ariaLabel)), ['Foguete']);
+    await page.tap('[aria-label="Voltar"]');
     await page.tap('text=Salvar');
     await page.waitForSelector(`${editing('Meu atalho')} .icon img`);
     await settled('Anterior, Tocar, Meu atalho, Navegador, Bate-papo, Editor de vídeo, Testar conexão');
