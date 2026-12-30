@@ -147,8 +147,9 @@ cd tests/panel && npm ci && npm test               # painel em um celular simula
 | `src/MeuDeck.App` | O que só existe no Windows: bandeja, janelas, firewall, início com o sistema, abertura de aplicativos e criptografia da conta. |
 | `tests` | Testes automáticos. O `windows/smoke.ps1` testa o `.exe` em um Windows de verdade, com um OBS de verdade e um player de mentira no lugar do Spotify. |
 
-As versões ficam em `CHANGELOG.md`. Para publicar uma, mude o número em `Directory.Build.props`, descreva a versão
-e envie a etiqueta dela, como `v1.0.0`: depois de passar em todos os testes, o `.exe` vai para Releases.
+Para publicar uma versão, mude o número em `Directory.Build.props`, descreva o que mudou em `CHANGELOG.md` e, no
+GitHub, abra **Actions**, **Testes**, **Run workflow** e marque a opção de publicar. Depois de passar em todos os
+testes, o `.exe` vai para Releases.
 
 ## Licença
 
