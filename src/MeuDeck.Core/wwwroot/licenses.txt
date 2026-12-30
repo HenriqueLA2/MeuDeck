@@ -1,3 +1,6 @@
+MeuDeck, Copyright (c) 2026 HenriqueLA2, sob a licença MIT:
+https://github.com/HenriqueLA2/MeuDeck/blob/main/LICENSE
+
 O MeuDeck inclui os componentes abaixo, usados conforme as licenças de cada um.
 
 === B612 (fonte do painel) ===

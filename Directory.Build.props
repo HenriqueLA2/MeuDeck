@@ -2,6 +2,7 @@
   <PropertyGroup>
     <Version>1.0.0</Version>
     <Product>MeuDeck</Product>
+    <Copyright>Copyright (c) 2026 HenriqueLA2. Licença MIT.</Copyright>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>

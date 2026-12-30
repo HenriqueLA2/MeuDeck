@@ -1,7 +1,10 @@
 # MeuDeck
 
 Transforma um celular Android em um painel de botões que controla um PC com Windows 11 pelo Wi-Fi de casa.
-No PC, um único `.exe` na bandeja do sistema. No celular, só o navegador.
+No PC, um único `.exe` na bandeja do sistema. No celular, só o navegador. É uma alternativa gratuita e de código
+aberto a um Stream Deck.
+
+**[Baixar o MeuDeck](https://github.com/HenriqueLA2/MeuDeck/releases/latest)**
 
 ![O painel no celular: à esquerda, em uso; à direita, sendo organizado](docs/painel.webp)
 
@@ -10,9 +13,13 @@ No PC, um único `.exe` na bandeja do sistema. No celular, só o navegador.
 - **Aplicativos:** abre ou, se já estiver aberto, traz a janela para a frente.
 - **Do seu jeito:** teclas e páginas são criadas, editadas e arrastadas no próprio celular.
 
+*In English: MeuDeck turns an Android phone into a Stream Deck-style button panel for Windows 11, over your home
+Wi-Fi, with OBS scenes, Spotify and app launching. The interface is in Brazilian Portuguese.*
+
 ## Instalar
 
-1. Guarde o `MeuDeck.exe` em uma pasta fixa, como **Documentos**, e abra.
+1. Baixe o `MeuDeck.exe` em [Releases](https://github.com/HenriqueLA2/MeuDeck/releases/latest), guarde em uma
+   pasta fixa, como **Documentos**, e abra. Se o navegador segurar o arquivo, escolha **Manter**.
 2. Se aparecer "O Windows protegeu o computador", clique em **Mais informações** e em **Executar assim
    mesmo**. O aviso vem porque o programa não tem uma assinatura digital paga.
 3. Clique em **Permitir nesta rede**. O Windows pede uma confirmação, só desta vez.
@@ -98,7 +105,7 @@ PIN, celulares, teclas e páginas continuam. O painel aberto no celular se atual
 | O celular não abre o endereço | Confira se ele está no mesmo Wi-Fi, e não em uma rede de convidados ou nos dados móveis. |
 | Android 17 com o Chrome | Nas permissões do Chrome, libere **Dispositivos por perto**. |
 | O IP do PC mudou | Leia o QR code de novo. Reservar o IP no roteador evita isso. |
-| Outra coisa | No menu do ícone na bandeja, use **Copiar diagnóstico**. |
+| Outra coisa | [Abra um chamado](https://github.com/HenriqueLA2/MeuDeck/issues) e conte o que aconteceu. No menu do ícone na bandeja, **Copiar diagnóstico** junta os detalhes técnicos. Leia antes de colar: ele mostra o nome da sua rede e dos seus celulares. |
 
 ## Segurança
 
@@ -140,6 +147,17 @@ cd tests/panel && npm ci && npm test               # painel em um celular simula
 | `src/MeuDeck.App` | O que só existe no Windows: bandeja, janelas, firewall, início com o sistema, abertura de aplicativos e criptografia da conta. |
 | `tests` | Testes automáticos. O `windows/smoke.ps1` testa o `.exe` em um Windows de verdade, com um OBS de verdade e um player de mentira no lugar do Spotify. |
 
+As versões ficam em `CHANGELOG.md`. Para publicar uma, mude o número em `Directory.Build.props`, descreva a versão
+e envie a etiqueta dela, como `v1.0.0`: depois de passar em todos os testes, o `.exe` vai para Releases.
+
+## Licença
+
+O MeuDeck é distribuído sob a [licença MIT](LICENSE): você pode usar, modificar e distribuir, desde que mantenha o
+aviso de autoria.
+
 O painel usa a fonte [B612](https://b612-font.com) (licença OFL) e ícones [Lucide](https://lucide.dev)
 (licença ISC). O programa inclui o [QRCoder](https://github.com/Shane32/QRCoder) e o .NET (licença MIT). Os textos
 completos estão em `src/MeuDeck.Core/wwwroot/licenses.txt` e no painel, em **Ajustes**.
+
+Este é um projeto independente. Stream Deck é marca da Elgato; Spotify, OBS, Windows e Android são marcas dos
+respectivos donos, que não têm relação com ele.

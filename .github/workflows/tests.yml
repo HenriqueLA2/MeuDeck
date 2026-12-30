@@ -86,3 +86,27 @@ jobs:
         with:
           name: MeuDeck
           path: out/MeuDeck.exe
+
+  # Uma etiqueta como v1.0.0 publica o mesmo .exe que acabou de passar nos testes acima.
+  release:
+    name: Publica a versão
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [core, panel, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v8
+        with:
+          name: MeuDeck
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props)
+          if [ "$TAG" != "v$version" ]; then echo "A etiqueta é $TAG, mas o código é da versão $version."; exit 1; fi
+          awk -v title="## $version" '$0 == title { found = 1; next } /^## / { found = 0 } found' CHANGELOG.md > notes.md
+          if ! grep -q . notes.md; then echo "Falta descrever a versão $version em CHANGELOG.md."; exit 1; fi
+          gh release create "$TAG" MeuDeck.exe --verify-tag --title "MeuDeck $version" --notes-file notes.md
