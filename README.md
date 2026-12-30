@@ -3,8 +3,8 @@
 Transforma um celular Android em um painel de botões que controla um PC com Windows 11 pela rede
 local. No PC, um único `.exe` na bandeja do sistema; no celular, só o navegador.
 
-> Em desenvolvimento. A conexão, o Spotify, o OBS e os aplicativos estão prontos. A edição dos botões pelo
-> celular vem na próxima etapa.
+> Em desenvolvimento. A conexão, o Spotify, o OBS, os aplicativos e a edição pelo celular estão prontos.
+> Falta iniciar junto com o Windows e o acabamento final.
 
 ## Como usar
 
@@ -16,15 +16,30 @@ local. No PC, um único `.exe` na bandeja do sistema; no celular, só o navegado
 O aviso aparece porque o certificado é criado pelo seu próprio PC. Para removê-lo e instalar o painel
 como app, abra **Ajustes** no painel e siga **Remover o aviso do Chrome**.
 
+## Organizar as teclas
+
+Segure uma tecla no celular, ou abra **Ajustes** e **Editar o painel**. Durante a edição:
+
+- **Mover:** segure a tecla e arraste. Para outra página, leve-a até a aba ou até a borda da tela.
+- **Mudar:** toque na tecla para escolher o nome, o ícone, a cor, a ação e a posição.
+- **Criar:** toque no **+** e escolha o que a tecla faz.
+- **Excluir:** arraste a tecla até a faixa vermelha, embaixo. O aviso que aparece permite desfazer.
+- **Páginas:** o **+** ao lado das abas cria uma. Toque na aba da página aberta para mudar o nome ou a ordem,
+  ou para excluí-la.
+
+As teclas e as páginas ficam guardadas no PC, e todos os celulares veem as mesmas.
+
 ## Spotify
 
 As teclas **Anterior**, **Tocar** e **Próxima** controlam só o aplicativo do Spotify, mesmo que um vídeo
-esteja tocando no navegador. A tecla do meio mostra a capa e o nome da música.
+esteja tocando no navegador. A tecla do meio mostra a capa e o nome da música. Se preferir o seu próprio nome
+e a sua cor, troque a ação dela por **Tocar ou pausar, sem a capa**.
 
 ## OBS
 
 Cada cena do OBS ganha uma tecla no painel, na mesma ordem. A que está no ar fica em luz plena, com um
-sinal vermelho. É preciso ter o OBS 28 ou mais novo e ligar o servidor dele uma vez:
+sinal vermelho. Cena nova ganha uma tecla na hora, e cena apagada sai do painel. É preciso ter o OBS 28 ou
+mais novo e ligar o servidor dele uma vez:
 
 1. No OBS, abra **Ferramentas** e **Configurações do servidor WebSocket**.
 2. Marque **Ativar servidor WebSocket** e clique em **OK**.
@@ -48,7 +63,8 @@ no Menu Iniciar, use **Adicionar outro programa**.
 | --- | --- |
 | As teclas do Spotify ficam apagadas | Abra o app do Spotify e toque uma música: antes disso o Windows não o enxerga. Se continuar, ative nas configurações dele a sobreposição das teclas de mídia. |
 | As cenas do OBS não aparecem | Veja a parte **OBS Studio** na janela do MeuDeck: ela diz o que falta. |
-| Uma cena do OBS fica apagada | O OBS está fechado, ou a cena é de outra coleção de cenas. |
+| Uma cena do OBS fica apagada | O OBS está fechado, ou a cena é de outra coleção de cenas. Se ela não existe mais em nenhuma, exclua a tecla pelo celular. |
+| Excluí uma tecla e quero de volta | Crie outra com a mesma ação: as cenas e os aplicativos continuam na lista do **+**. |
 | Um aplicativo abre atrás das outras janelas | Acontece se você clicar em outra janela enquanto ele carrega. Toque de novo na tecla. |
 | O firewall é pedido de novo | A liberação vale para o arquivo naquela pasta. Se o `.exe` mudou de lugar ou de nome, libere outra vez. |
 | O celular não conecta em outro Wi-Fi | Cada rede precisa ser permitida. Com o PC nela, abra a janela do MeuDeck e clique em **Permitir nesta rede**. |
@@ -66,6 +82,8 @@ no Menu Iniciar, use **Adicionar outro programa**.
   celular troca o PIN por uma chave própria, que pode ser removida na janela do PC.
 - **Só ações cadastradas.** O celular envia o identificador de um botão. O que ele executa está no PC,
   e não existe um tipo de ação para comandos livres.
+- **Editar não abre brechas.** Ao montar uma tecla, o celular escolhe em uma lista de ações oferecida pelo PC
+  e devolve só o código da escolhida. O PC confere cada mudança antes de gravar.
 - **Só aplicativos da sua lista.** A lista é feita no PC e fica em um arquivo separado dos botões. O celular
   não consegue mudá-la nem saber onde os programas estão.
 - **OBS só pelo PC.** Quem fala com o OBS é o MeuDeck, dentro do próprio PC. O celular não recebe a senha

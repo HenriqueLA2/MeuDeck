@@ -39,7 +39,8 @@ internal sealed class ObsConnection : IAsyncDisposable
 
     private const int RpcVersion = 1;
     private const int AuthenticationFailed = 4009;
-    private const int SubscribeToConfigAndScenes = (1 << 1) | (1 << 2);
+    /// <summary>Avisos gerais, como o de que o OBS está fechando, de configuração, de cenas e de transições.</summary>
+    private const int Subscriptions = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 4);
     private const int MaxMessageBytes = 4 * 1024 * 1024;
     private static readonly TimeSpan HandshakeTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(4);
@@ -131,7 +132,7 @@ internal sealed class ObsConnection : IAsyncDisposable
             proof = Hash(secret + authentication.GetProperty("challenge").GetString());
         }
         await SendAsync(
-            Identify, new { rpcVersion = RpcVersion, authentication = proof, eventSubscriptions = SubscribeToConfigAndScenes },
+            Identify, new { rpcVersion = RpcVersion, authentication = proof, eventSubscriptions = Subscriptions },
             cancellation);
 
         var answer = await ReadAsync(cancellation);

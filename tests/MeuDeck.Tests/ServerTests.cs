@@ -129,7 +129,13 @@ public sealed class ServerTests : IAsyncLifetime
         await PairAsync();
         using var socket = CreateSocket(_test.Origin);
         await ConnectAsync(socket);
-        foreach (var text in new[] { "lixo", "[]", "null", "{}", """{"type":"apagar-tudo"}""", """{"type":"press"}""" })
+        foreach (var text in new[]
+        {
+            "lixo", "[]", "null", "{}", """{"type":"apagar-tudo"}""", """{"type":"press"}""", """{"type":"edit","seq":1}""",
+            """{"type":"edit","seq":1,"edit":{}}""", """{"type":"edit","seq":1,"edit":{"kind":"formatar"}}""",
+            """{"type":"edit","seq":1,"edit":{"kind":"deleteButton"}}""", """{"type":"edit","seq":1,"edit":{"kind":"deleteButton","id":null}}""",
+            """{"type":"edit","seq":1,"edit":{"kind":"moveButtons","ids":[null],"page":"main"}}""",
+        })
             await socket.SendAsync(Encoding.UTF8.GetBytes(text), WebSocketMessageType.Text, true, default);
 
         await SendAsync(socket, new { type = "ping", seq = 42 });
@@ -278,6 +284,63 @@ public sealed class ServerTests : IAsyncLifetime
         Assert.True((await ReceiveAsync(socket, "result")).GetProperty("ok").GetBoolean());
         Assert.Equal([@"C:\Programas\navegador.exe"], _test.Desktop.Opened);
         Assert.True(_test.Runtime.Live.Buttons[button].Open);
+    }
+
+    [Fact]
+    public async Task Edicao_feita_em_um_celular_chega_ao_outro()
+    {
+        await PairAsync();
+        using var first = CreateSocket(_test.Origin);
+        using var second = CreateSocket(_test.Origin);
+        foreach (var socket in new[] { first, second })
+        {
+            await ConnectAsync(socket);
+            await ReceiveAsync(socket, "layout");
+        }
+        await SendAsync(first, new { type = "edit", seq = 9, edit = new { kind = "createPage", name = "Jogos" } });
+
+        var result = await ReceiveAsync(first, "result");
+        Assert.Equal((9, true), (result.GetProperty("seq").GetInt32(), result.GetProperty("ok").GetBoolean()));
+        var page = (await ReceiveAsync(second, "layout")).GetProperty("pages")[1];
+        Assert.Equal(("Jogos", result.GetProperty("id").GetString()), (page.GetProperty("name").GetString(), page.GetProperty("id").GetString()));
+    }
+
+    /// <summary>O celular só devolve um código da lista. Qualquer descrição de ação que ele invente é ignorada.</summary>
+    [Fact]
+    public async Task Celular_nao_consegue_inventar_o_que_uma_tecla_faz()
+    {
+        _test.Runtime.Apps.Choose([new AppChoice("Navegador", @"C:\Programas\navegador.exe", null)]);
+        await PairAsync();
+        using var socket = CreateSocket(_test.Origin);
+        await ConnectAsync(socket);
+        await SendAsync(socket, new { type = "catalog", seq = 1 });
+        var catalog = await ReceiveAsync(socket, "catalog");
+        Assert.DoesNotContain("navegador.exe", catalog.GetRawText());
+        Assert.Equal("Spotify", catalog.GetProperty("buttons").GetProperty("spotify-next").GetProperty("group").GetString());
+        var key = catalog.GetProperty("groups").EnumerateArray().Single(group => group.GetProperty("name").GetString() == "Aplicativos")
+            .GetProperty("actions")[0].GetProperty("key").GetString();
+
+        await SendAsync(socket, new
+        {
+            type = "edit",
+            seq = 2,
+            edit = new
+            {
+                kind = "createButton", page = "main", name = "Oi", icon = "app", color = "#ff0000", action = key,
+                target = "cmd.exe", command = "cmd.exe", app = new { target = "cmd.exe" }, id = "spotify-next",
+            },
+        });
+        var created = (await ReceiveAsync(socket, "result")).GetProperty("id").GetString()!;
+        Assert.NotEqual("spotify-next", created);
+        await SendAsync(socket, new { type = "press", seq = 3, button = created });
+        Assert.True((await ReceiveAsync(socket, "result")).GetProperty("ok").GetBoolean());
+        Assert.Equal([@"C:\Programas\navegador.exe"], _test.Desktop.Opened);
+
+        // Uma ação descrita, no lugar do código: a mensagem inteira é descartada.
+        await SendAsync(socket, new { type = "edit", seq = 4, edit = new { kind = "changeButton", id = created, name = "Oi", icon = "app", color = "#ff0000", action = new { type = "app", app = "cmd.exe" } } });
+        await SendAsync(socket, new { type = "ping", seq = 5 });
+        await ReceiveAsync(socket, "pong");
+        Assert.DoesNotContain("cmd.exe", string.Concat(Directory.GetFiles(_test.Folder, "*.json").Select(File.ReadAllText)));
     }
 
     private async Task PairAsync()

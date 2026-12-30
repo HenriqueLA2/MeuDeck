@@ -16,7 +16,12 @@ public sealed class SpotifyActionHandler : IActionHandler
 
     public event Action? StateChanged;
 
+    public ActionGroup Offers { get; } = new("Spotify", DefaultButtons.SpotifyOffers);
+
     public bool CanHandle(DeckAction action) => action is SpotifyAction;
+
+    public ActionOffer Describe(DeckAction action) =>
+        Offers.Offers.FirstOrDefault(offer => offer.Action == action) ?? Offers.Offers[0];
 
     public async Task<ActionResult> ExecuteAsync(DeckAction action, PairedDevice device, CancellationToken cancellation)
     {
@@ -31,19 +36,21 @@ public sealed class SpotifyActionHandler : IActionHandler
             : Refuse("O Spotify não aceitou o comando.");
     }
 
-    public ButtonState GetState(DeckAction action)
+    public ButtonState GetState(DeckButton button)
     {
         var state = _player.State;
-        return ((SpotifyAction)action).Command switch
+        var action = (SpotifyAction)button.Action;
+        return action.Command switch
         {
             SpotifyCommand.Next => new ButtonState { Available = state.CanGoNext },
             SpotifyCommand.Previous => new ButtonState { Available = state.CanGoBack },
             _ => new ButtonState
             {
                 Available = state.IsOpen,
-                Icon = state.IsPlaying ? "pause" : "play",
-                Image = state.Cover?.Path,
-                Name = state.Title.Length > 0 ? state.Title : null,
+                // Quem escolheu outro desenho para a tecla fica com ele.
+                Icon = button.Icon != DefaultButtons.PlayIcon ? null : state.IsPlaying ? "pause" : DefaultButtons.PlayIcon,
+                Image = action.HideSong ? null : state.Cover?.Path,
+                Name = action.HideSong || state.Title.Length == 0 ? null : state.Title,
             },
         };
     }

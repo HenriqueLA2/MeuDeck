@@ -6,15 +6,16 @@ namespace MeuDeck.Core.Apps;
 internal static class AppButtons
 {
     /// <summary>Ícone que o painel troca pelo do próprio aplicativo.</summary>
-    private const string AppIcon = "app";
+    public const string AppIcon = "app";
     private const string Graphite = "#48515e";
+
+    public static ActionOffer CreateOffer(AllowedApp app) => new($"app:{app.Id}", new AppAction(app.Id), app.Name, AppIcon, Graphite);
 
     public static DeckConfig Apply(DeckConfig config, AppsChange change)
     {
         var removed = change.Removed.Select(app => app.Id).ToHashSet();
         return config
             .ChangeButtons(button => button.Action is AppAction action && removed.Contains(action.App) ? null : button)
-            .AddButtons([.. change.Added.Select(app => new DeckButton(
-                Guid.NewGuid().ToString("N"), app.Name, AppIcon, Graphite, new AppAction(app.Id)))]);
+            .AddButtons([.. change.Added.Select(app => CreateOffer(app).CreateButton())]);
     }
 }

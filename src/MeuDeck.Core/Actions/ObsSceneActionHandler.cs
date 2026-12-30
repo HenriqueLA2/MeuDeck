@@ -19,7 +19,27 @@ public sealed class ObsSceneActionHandler : IActionHandler
 
     public event Action? StateChanged;
 
+    public ActionGroup Offers
+    {
+        get
+        {
+            var state = _obs.State;
+            return new("Cenas do OBS", [.. state.Scenes.Select(scene => SceneButtons.CreateOffer(scene, state.Collection))], state.Status switch
+            {
+                ObsStatus.Connected => null,
+                ObsStatus.Closed => "Abra o OBS no PC para escolher uma cena.",
+                _ => Explain(state.Status),
+            });
+        }
+    }
+
     public bool CanHandle(DeckAction action) => action is ObsSceneAction;
+
+    public ActionOffer Describe(DeckAction action)
+    {
+        var target = (ObsSceneAction)action;
+        return SceneButtons.CreateOffer(_obs.State.Find(target) ?? new ObsScene(target.Scene, target.SceneId), target.Collection);
+    }
 
     public async Task<ActionResult> ExecuteAsync(DeckAction action, PairedDevice device, CancellationToken cancellation)
     {
@@ -40,10 +60,10 @@ public sealed class ObsSceneActionHandler : IActionHandler
         }
     }
 
-    public ButtonState GetState(DeckAction action)
+    public ButtonState GetState(DeckButton button)
     {
         var state = _obs.State;
-        var scene = state.Find((ObsSceneAction)action);
+        var scene = state.Find((ObsSceneAction)button.Action);
         return new ButtonState { Available = scene is not null, Active = scene is null ? null : scene.Name == state.ActiveScene };
     }
 

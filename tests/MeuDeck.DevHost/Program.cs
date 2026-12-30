@@ -27,6 +27,7 @@ await using var runtime = new DeckRuntime(new DeckRuntimeOptions
     CreateSpotifyPlayer = _ => spotify,
     CreateDesktopApps = _ => apps,
     OpenAppsInterval = TimeSpan.FromMilliseconds(200),
+    ObsRetryDelay = TimeSpan.FromSeconds(1),
     ReadObsSettings = () =>
         fakeObs.Port > 0 ? new ObsSettings.Ready(fakeObs.Port, "segredo")
         : obsFolder is not null ? ObsSettings.Read(obsFolder)
@@ -52,6 +53,8 @@ while (Console.ReadLine() is { } command)
         case "obs-open": await fakeObs.OpenAsync(); runtime.Obs.Reconnect(); break;
         case "obs-close": await fakeObs.CloseAsync(); break;
         case "obs-switch": await fakeObs.SwitchAsync("Câmera"); break;
+        case "obs-delete": await fakeObs.DeleteAsync("Jogo"); Print("obs-deleted", ""); break;
+        case "obs-undo": await fakeObs.UndoDeleteAsync("Jogo"); Print("obs-undone", ""); break;
         case "apps-choose": runtime.Apps.Choose(DevApps.Choices); Print("apps", $"{runtime.Apps.All.Count}"); break;
         case "apps-clear": runtime.Apps.Choose([]); Print("apps", "0"); break;
         case "apps-close": apps.CloseAll(); Print("apps", "closed"); break;

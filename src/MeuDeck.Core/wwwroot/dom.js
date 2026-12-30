@@ -10,6 +10,20 @@ export function h(tag, props = {}, ...children) {
   return element;
 }
 
+/**
+ * Deixa estes filhos no começo do elemento, nesta ordem. Só mexe nos que mudaram de lugar: tirar uma
+ * tecla da página, mesmo para pôr de volta, faria ela acender de novo.
+ */
+export function arrange(parent, children) {
+  children.forEach((child, i) => {
+    const occupant = parent.children[i] ?? null;
+    if (occupant === child) return;
+    // Quem saiu do lugar foi o ocupante: sem ele, os outros já ficam certos.
+    if (occupant?.nextElementSibling === child && children.includes(occupant)) occupant.remove();
+    else parent.insertBefore(child, occupant);
+  });
+}
+
 const IMAGE_RETRIES = [0, 800, 3000, 10000, 30000];
 
 /**

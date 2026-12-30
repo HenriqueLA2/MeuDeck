@@ -176,9 +176,12 @@ try {
     node "$PSScriptRoot/../panel/smoke.cjs" $pin "https://${address}:8443" $obsPassword
     Assert ($LASTEXITCODE -eq 0) 'um navegador pareia, conecta e usa os botões pelo endereço da rede'
     Save-Screen 'pronto'
-    Get-Process obs64 | Stop-Process
+    $page = (Get-Content "$data/config.json" -Raw | ConvertFrom-Json).pages[1]
+    Assert ("$($page.name): $(@($page.buttons.name) -join ' ')" -eq 'Transmissão: Partida Início') 'o que foi feito no celular fica guardado no PC'
+    (Get-Process obs64).CloseMainWindow() | Out-Null
     Wait-Until { (Read-Log) -match 'OBS fechado' } 'o app perceber que o OBS fechou'
-    Assert $true 'o app percebe quando o OBS fecha'
+    Assert ((Get-Content "$data/config.json" -Raw) -match 'Partida') 'o app percebe quando o OBS fecha, e as teclas das cenas ficam'
+    Get-Process obs64 -ErrorAction Ignore | Wait-Process -Timeout 30
 
     # ---------- porta e senha digitadas ----------
     $dialog = 'Configurar OBS'

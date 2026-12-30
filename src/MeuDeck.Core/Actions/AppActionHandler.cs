@@ -18,7 +18,16 @@ public sealed class AppActionHandler : IActionHandler
 
     public event Action? StateChanged;
 
+    public ActionGroup Offers => new(
+        "Aplicativos", [.. _apps.All.Select(CreateOffer)], "Para ter outros aqui, use Escolher aplicativos na janela do MeuDeck, no PC.");
+
     public bool CanHandle(DeckAction action) => action is AppAction;
+
+    public ActionOffer Describe(DeckAction action)
+    {
+        var id = ((AppAction)action).App;
+        return CreateOffer(_apps.Find(id) ?? new AllowedApp(id, "Aplicativo fora da lista", ""));
+    }
 
     public async Task<ActionResult> ExecuteAsync(DeckAction action, PairedDevice device, CancellationToken cancellation)
     {
@@ -39,10 +48,18 @@ public sealed class AppActionHandler : IActionHandler
         };
     }
 
-    public ButtonState GetState(DeckAction action)
+    public ButtonState GetState(DeckButton button)
     {
-        var id = ((AppAction)action).App;
+        var id = ((AppAction)button.Action).App;
         var isAllowed = _apps.Find(id) is not null;
-        return new ButtonState { Available = isAllowed, IconImage = _apps.IconOf(id)?.Path, Open = isAllowed ? _open.IsOpen(id) : null };
+        return new ButtonState
+        {
+            Available = isAllowed,
+            // Quem escolheu outro desenho para a tecla fica com ele.
+            IconImage = button.Icon == AppButtons.AppIcon ? _apps.IconOf(id)?.Path : null,
+            Open = isAllowed ? _open.IsOpen(id) : null,
+        };
     }
+
+    private ActionOffer CreateOffer(AllowedApp app) => AppButtons.CreateOffer(app) with { IconImage = _apps.IconOf(app.Id)?.Path };
 }

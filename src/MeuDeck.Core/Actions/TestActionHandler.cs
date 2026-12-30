@@ -11,7 +11,11 @@ public interface IDesktopNotifier
 
 public sealed class TestActionHandler(IDesktopNotifier notifier) : IActionHandler
 {
+    public ActionGroup Offers { get; } = new("Outras", [DefaultButtons.TestOffer]);
+
     public bool CanHandle(DeckAction action) => action is TestAction;
+
+    public ActionOffer Describe(DeckAction action) => DefaultButtons.TestOffer;
 
     public Task<ActionResult> ExecuteAsync(DeckAction action, PairedDevice device, CancellationToken cancellation)
     {

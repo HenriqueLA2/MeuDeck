@@ -3,7 +3,7 @@
   "private": true,
   "description": "Testes do painel em um celular simulado",
   "scripts": {
-    "test": "node --test --test-concurrency=1"
+    "test": "node --test --test-concurrency=2"
   },
   "devDependencies": {
     "playwright": "^1.63.0"

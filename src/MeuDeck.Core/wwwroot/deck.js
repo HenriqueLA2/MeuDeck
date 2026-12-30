@@ -1,11 +1,12 @@
-import { h } from './dom.js';
+import { h, vibrateError } from './dom.js';
+import { KeyDrag } from './drag.js';
 import { icon } from './icons.js';
 import { Key } from './key.js';
+import { Pages } from './pages.js';
 
 const TOAST_TIME = 3500;
+const UNDO_TIME = 7000;
 const HELP_AFTER = 12000;
-/** Sobras menores que isto são arredondamento, e não teclas escondidas. */
-const HIDDEN_KEYS = 8;
 
 const OFFLINE_TEXT = {
   'no-wifi': 'O celular está sem Wi-Fi.',
@@ -13,54 +14,99 @@ const OFFLINE_TEXT = {
   'pc-closed': 'O MeuDeck foi fechado no PC.',
 };
 
-/** O painel: a grade de teclas e a barra com a música atual ou o estado da conexão. */
+/**
+ * O painel: as páginas de teclas e a barra com a música atual ou o estado da conexão. Durante a edição,
+ * tocar em uma tecla abre as opções dela, em vez de agir no PC.
+ */
 export class Deck {
   #keys = [];
+  #layout = [];
   #signature = null;
+  #waiting = null;
   #live = {};
   #nowPlaying = null;
   #pcName = null;
-  #onPress;
+  #isEditing = false;
+  #backGesture = null;
+  #options;
+  #pages;
+  #drag;
   #helpTimer = null;
   #toastTimer = null;
-  #grid = h('div', { class: 'grid' });
   #lamp = h('span', { class: 'lamp' });
   #status = h('p', { class: 'status', role: 'status' });
-  #toast = h('p', { class: 'toast', role: 'alert' });
+  #toast = h('div', { class: 'toast', role: 'alert' });
   #fullscreen = h('button', { class: 'command', type: 'button' });
 
-  constructor({ onPress, onToggleFullscreen, onOpenSettings }) {
-    this.#onPress = onPress;
+  /**
+   * @param press Aciona uma tecla no PC. Devolve { ok, message }.
+   * @param edit Pede uma mudança no painel. Devolve { ok, message, id }.
+   * @param open Telas da edição: key(tecla, página), newKey(página), page(página) e newPage().
+   */
+  constructor({ press, edit, open, onToggleFullscreen, onOpenSettings }) {
+    this.#options = { press, edit, open };
+    this.#pages = new Pages({
+      onAddKey: (page) => {
+        this.startEditing();
+        if (this.#isEditing) open.newKey(page.id);
+      },
+      onEditPage: (id) => open.page(id),
+      onAddPage: () => open.newPage(),
+    });
     this.#fullscreen.addEventListener('click', onToggleFullscreen);
     this.setFullscreen(false);
+
+    const trash = h('div', { class: 'trash' }, icon('trash'), h('span', {}, 'Solte aqui para excluir'));
     this.element = h('main', { class: 'deck', 'data-light': 'off' },
-      h('div', { class: 'area' }, this.#grid),
+      h('div', { class: 'area' }, this.#pages.strip, this.#toast),
+      this.#pages.tabs,
       h('footer', { class: 'bar' },
         this.#lamp, this.#status, this.#fullscreen,
         h('button', { class: 'command', type: 'button', 'aria-label': 'Ajustes', onclick: onOpenSettings }, icon('settings'))),
-      this.#toast);
-    new ResizeObserver(() => this.#fillSlots()).observe(this.#grid);
-    this.#grid.addEventListener('scroll', () => this.#markHiddenKeys(), { passive: true });
+      h('footer', { class: 'bar edit-bar' },
+        h('p', {}, 'Toque para mudar. Segure para arrastar.'),
+        h('button', { class: 'button done', type: 'button', onclick: () => this.stopEditing() }, icon('check'), h('span', {}, 'Concluir')),
+        trash));
+
+    this.#drag = new KeyDrag(this.#pages, {
+      layer: this.element,
+      trash,
+      isEditing: () => this.#isEditing,
+      canStart: () => this.#canEdit(),
+      onStart: () => this.startEditing(),
+      onTap: (key) => this.#tap(key),
+      onMove: (key, page, next) => this.edit({ kind: 'moveButtons', ids: [key.button.id], page: page.id, before: next?.button.id }),
+      onDelete: (key) => this.deleteKey(key.button.id),
+      onEnd: (result) => this.#finishDrag(result),
+    });
   }
 
-  setLayout(pages) {
+  get isEditing() { return this.#isEditing; }
+
+  /** As páginas como o PC informou por último. */
+  get layout() { return this.#layout; }
+
+  get currentPage() { return this.#pages.current?.id; }
+
+  setLayout(layout) {
+    this.#layout = layout;
+    if (this.#drag.isActive) {
+      this.#waiting = layout; // redesenhar agora tiraria a tecla da mão da pessoa
+      return;
+    }
     // A mesma lista chega a cada reconexão; redesenhar à toa apagaria as luzes por um instante.
-    const signature = JSON.stringify(pages);
+    const signature = JSON.stringify(layout);
     if (signature === this.#signature) return;
     this.#signature = signature;
-    // Só mexe nas teclas que mudaram: tirar as outras da página, mesmo para pôr de volta, faria todas
-    // acenderem de novo a cada cena nova no OBS.
-    const current = new Map(this.#keys.map((key) => [JSON.stringify(key.button), key]));
-    this.#keys = pages.flatMap((page) => page.buttons)
-      .map((button) => current.get(JSON.stringify(button)) ?? new Key(button, (pressed) => this.#press(pressed)));
-    for (const key of current.values()) if (!this.#keys.includes(key)) key.element.remove();
-    this.#keys.forEach((key, order) => {
-      key.element.style.setProperty('--order', order);
-      const occupant = this.#grid.children[order] ?? null;
-      if (occupant !== key.element) this.#grid.insertBefore(key.element, occupant);
-    });
+
+    const known = new Map(this.#keys.map((key) => [JSON.stringify(key.button), key]));
+    const pages = layout.map(({ id, name, buttons }) => ({
+      id, name, keys: buttons.map((button) => known.get(JSON.stringify(button)) ?? new Key(button, (key) => this.#tap(key))),
+    }));
+    this.#keys = pages.flatMap((page) => page.keys);
+    for (const key of known.values()) if (!this.#keys.includes(key)) key.element.remove();
+    this.#pages.set(pages);
     this.#applyLive();
-    this.#fillSlots();
   }
 
   /** O que muda sozinho: a aparência das teclas, pelo identificador, e a música atual. */
@@ -97,16 +143,96 @@ export class Deck {
     this.#fullscreen.setAttribute('aria-label', active ? 'Sair da tela cheia' : 'Tela cheia');
   }
 
-  toast(text, kind = 'info') {
+  startEditing() {
+    if (this.#isEditing || !this.#canEdit()) return;
+    this.#setEditing(true);
+    // O gesto de voltar do Android sai da edição, em vez de sair do painel.
+    if ('CloseWatcher' in window) {
+      this.#backGesture = new CloseWatcher();
+      this.#backGesture.onclose = () => this.stopEditing();
+    }
+  }
+
+  stopEditing() {
+    if (!this.#isEditing) return;
+    this.#setEditing(false);
+    this.#backGesture?.destroy();
+    this.#backGesture = null;
+  }
+
+  /** Pede uma mudança ao PC. Se ele recusar, o painel volta a ser como era e a pessoa fica sabendo. */
+  async edit(change) {
+    const result = await this.#options.edit(change);
+    if (result.ok) return result;
+    vibrateError();
+    this.toast(result.message, { kind: 'error' });
+    this.#redraw();
+    return result;
+  }
+
+  async deleteKey(id) {
+    if ((await this.edit({ kind: 'deleteButton', id })).ok) this.#offerUndo('Tecla excluída.', id);
+  }
+
+  async deletePage(id) {
+    if ((await this.edit({ kind: 'deletePage', id })).ok) this.#offerUndo('Página excluída.', id);
+  }
+
+  /** Mostra uma tecla ou uma página que acabou de mudar. */
+  reveal(id) {
+    const key = this.#keys.find(({ button }) => button.id === id);
+    const page = key && this.#pages.pageOf(key);
+    this.#pages.show(page?.id ?? id);
+    page?.reveal(key);
+    key?.flash('ok');
+  }
+
+  toast(text, { kind = 'info', action } = {}) {
     clearTimeout(this.#toastTimer);
-    this.#toast.textContent = text;
+    const hide = () => this.#toast.removeAttribute('data-visible');
+    const button = action && h('button', { type: 'button', onclick: () => { hide(); action.run(); } }, action.label);
+    this.#toast.replaceChildren(...[h('span', {}, text), button].filter(Boolean));
     this.#toast.dataset.kind = kind;
     this.#toast.setAttribute('data-visible', '');
-    this.#toastTimer = setTimeout(() => this.#toast.removeAttribute('data-visible'), TOAST_TIME);
+    this.#toastTimer = setTimeout(hide, action ? UNDO_TIME : TOAST_TIME);
+  }
+
+  #offerUndo(text, id) {
+    const run = async () => { if ((await this.edit({ kind: 'restore', id })).ok) this.reveal(id); };
+    this.toast(text, { action: { label: 'Desfazer', run } });
+  }
+
+  #canEdit() {
+    if (this.#pcName !== null) return true;
+    this.toast('Sem conexão com o PC.', { kind: 'error' });
+    return false;
+  }
+
+  #setEditing(value) {
+    this.#isEditing = value;
+    this.element.toggleAttribute('data-editing', value);
+    this.#pages.isEditing = value;
+    this.#applyLive();
+  }
+
+  #finishDrag({ cancelled, changed }) {
+    const layout = this.#waiting;
+    this.#waiting = null;
+    if (cancelled) this.#redraw();
+    else if (layout && !changed) this.setLayout(layout); // com uma mudança, a resposta do PC já traz a lista nova
+  }
+
+  #redraw() {
+    this.#signature = null;
+    this.setLayout(this.#layout);
   }
 
   #applyLive() {
-    for (const key of this.#keys) key.setLive(this.#live[key.button.id]);
+    for (const key of this.#keys) {
+      const live = this.#live[key.button.id];
+      if (this.#isEditing) key.setEditing(live);
+      else key.setLive(live);
+    }
   }
 
   #showOnlineStatus() {
@@ -118,31 +244,14 @@ export class Deck {
     this.#status.replaceChildren(h('strong', {}, title), h('span', {}, artist));
   }
 
+  #tap(key) {
+    if (this.#isEditing) this.#options.open.key(key.button, this.#pages.pageOf(key).id);
+    else key.run(() => this.#press(key.button));
+  }
+
   async #press(button) {
-    const { ok, message } = await this.#onPress(button);
-    if (message) this.toast(message, ok ? 'info' : 'error');
+    const { ok, message } = await this.#options.press(button);
+    if (message) this.toast(message, { kind: ok ? 'info' : 'error' });
     return ok;
-  }
-
-  /** Desenha as vagas livres até preencher a tela, como em um deck físico. */
-  #fillSlots() {
-    const style = getComputedStyle(this.#grid);
-    const gap = parseFloat(style.rowGap);
-    const rowHeight = parseFloat(style.gridAutoRows) + gap;
-    if (!rowHeight) return;
-    const columns = style.gridTemplateColumns.split(' ').length;
-    const rows = Math.max(
-      Math.floor((this.#grid.clientHeight - parseFloat(style.paddingTop) * 2 + gap + 1) / rowHeight),
-      Math.ceil(this.#keys.length / columns));
-    const wanted = Math.max(0, rows * columns - this.#keys.length);
-    const slots = [...this.#grid.querySelectorAll('.slot')];
-    slots.slice(wanted).forEach((slot) => slot.remove());
-    for (let i = slots.length; i < wanted; i++) this.#grid.append(h('span', { class: 'slot' }));
-    this.#markHiddenKeys();
-  }
-
-  #markHiddenKeys() {
-    const { scrollHeight, clientHeight, scrollTop } = this.#grid;
-    this.#grid.toggleAttribute('data-more', scrollHeight - clientHeight - scrollTop > HIDDEN_KEYS);
   }
 }

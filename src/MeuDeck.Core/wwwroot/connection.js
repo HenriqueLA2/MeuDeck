@@ -5,7 +5,7 @@ const MAX_SILENCE = 9000;
 const RESUME_REPLY_LIMIT = 1500;
 const SESSION_LIMIT = 3000;
 const OPEN_LIMIT = 5000;
-const PRESS_LIMIT = 7000;
+const REPLY_LIMIT = 7000;
 const RETRY_DELAYS = [300, 700, 1500, 3000, 5000];
 
 /** Códigos de fechamento enviados pelo PC. */
@@ -53,12 +53,21 @@ export class Connection extends EventTarget {
     this.#retryNow();
   }
 
-  /** Toca um botão e devolve { ok, message }. Sem conexão, o toque é descartado, nunca guardado. */
-  press(buttonId) {
+  /** Toca um botão e devolve { ok, message }. */
+  press(buttonId) { return this.#ask({ type: 'press', button: buttonId }); }
+
+  /** Pede uma mudança no painel e devolve { ok, message, id }, com o que ela criou. */
+  edit(change) { return this.#ask({ type: 'edit', edit: change }); }
+
+  /** Busca o que pode ser posto em uma tecla: { groups, buttons }. Em caso de falha, { ok: false, message }. */
+  loadCatalog() { return this.#ask({ type: 'catalog' }); }
+
+  /** Sem conexão, o pedido é descartado, nunca guardado para depois. */
+  #ask(message) {
     if (this.state !== 'online') return Promise.resolve({ ok: false, message: 'Sem conexão com o PC.' });
     return new Promise((resolve) => {
-      const seq = this.#send({ type: 'press', button: buttonId });
-      const limit = setTimeout(() => this.#reply(seq, { ok: false, message: 'O PC não respondeu.' }), PRESS_LIMIT);
+      const seq = this.#send(message);
+      const limit = setTimeout(() => this.#reply(seq, { ok: false, message: 'O PC não respondeu.' }), REPLY_LIMIT);
       this.#replies.set(seq, (result) => {
         clearTimeout(limit);
         resolve(result);
@@ -125,6 +134,7 @@ export class Connection extends EventTarget {
         break;
       case 'pong':
       case 'result':
+      case 'catalog':
         this.#reply(message.seq, message);
         break;
     }

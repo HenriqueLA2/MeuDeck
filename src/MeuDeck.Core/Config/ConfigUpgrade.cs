@@ -6,18 +6,42 @@ namespace MeuDeck.Core.Config;
 /// </summary>
 internal static class ConfigUpgrade
 {
+    /// <summary>Sem nada a mudar, devolve a mesma configuração.</summary>
     public static DeckConfig Apply(DeckConfig config)
     {
-        if (config.Version < 2) config = AddToFirstPage(config, DefaultButtons.Spotify);
-        return config with { Version = Math.Max(config.Version, DeckConfig.CurrentVersion) };
+        var updated = Repair(config);
+        if (updated.Version < 2) updated = AddMissing(updated, DefaultButtons.Spotify);
+        return updated.Version < DeckConfig.CurrentVersion ? updated with { Version = DeckConfig.CurrentVersion } : updated;
     }
 
-    private static DeckConfig AddToFirstPage(DeckConfig config, IReadOnlyList<DeckButton> buttons)
+    private static DeckConfig AddMissing(DeckConfig config, IReadOnlyList<DeckButton> buttons)
     {
         var missing = buttons.Where(button => config.FindButton(button.Id) is null).ToList();
-        if (config.Pages.Count == 0) return config with { Pages = [new DeckPage("main", "Principal", missing)] };
+        return config.ChangePage(config.Pages[0].Id, first => first with { Buttons = [.. missing, .. first.Buttons] });
+    }
 
-        var first = config.Pages[0];
-        return config with { Pages = [first with { Buttons = [.. missing, .. first.Buttons] }, .. config.Pages.Skip(1)] };
+    /// <summary>
+    /// Acerta o que uma edição à mão pode deixar para trás. O celular edita pelos identificadores, então
+    /// eles não podem se repetir, e precisa de ao menos uma página onde pôr as teclas.
+    /// </summary>
+    private static DeckConfig Repair(DeckConfig config)
+    {
+        if (config.Pages.Count == 0) return config with { Pages = [DeckPage.CreateMain([])] };
+
+        var pages = config.Pages.Select(page => page.Id).ToList();
+        var buttons = config.Pages.SelectMany(page => page.Buttons).Select(button => button.Id).ToList();
+        if (pages.Distinct().Count() == pages.Count && buttons.Distinct().Count() == buttons.Count) return config;
+
+        var known = new HashSet<string>();
+        return config with
+        {
+            Pages = [.. config.Pages.Select(page => page with
+            {
+                Id = Unique($"p:{page.Id}", page.Id),
+                Buttons = [.. page.Buttons.Select(button => button with { Id = Unique($"b:{button.Id}", button.Id) })],
+            })],
+        };
+
+        string Unique(string entry, string id) => known.Add(entry) ? id : Guid.NewGuid().ToString("N");
     }
 }

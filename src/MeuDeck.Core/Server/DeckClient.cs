@@ -128,9 +128,9 @@ internal sealed class DeckClient(
         {
             return JsonSerializer.Deserialize<ClientMessage>(json, DeckJson.Wire);
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or NotSupportedException)
         {
-            return null;
+            return null; // o segundo é como o .NET recusa uma mudança que não diz de que tipo é
         }
     }
 

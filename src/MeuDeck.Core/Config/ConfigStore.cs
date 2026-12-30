@@ -13,7 +13,7 @@ public sealed class ConfigStore
         _file = new JsonFile<DeckConfig>(path, logger);
         var saved = _file.Load();
         Current = saved is null ? DeckConfig.CreateDefault() : ConfigUpgrade.Apply(saved);
-        if (saved?.Version != Current.Version) _file.Save(Current);
+        if (!ReferenceEquals(saved, Current)) _file.Save(Current);
     }
 
     public DeckConfig Current { get; private set; }

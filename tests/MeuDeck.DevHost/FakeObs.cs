@@ -24,12 +24,17 @@ public sealed class FakeObs(string password = "segredo", bool reportsIds = true)
     private readonly SemaphoreSlim _sending = new(1, 1);
     private WebApplication? _app;
     private WebSocket? _client;
+    private readonly Dictionary<string, List<string>> _collections = [];
+    private string _collection = "Principal";
     private List<string> _scenes = ["Início", "Jogo", "Câmera"];
     private int _requestsBeforeReady;
 
     public int Port { get; private set; }
 
     public string ActiveScene { get; private set; } = "Início";
+
+    /// <summary>Durante a transição, o OBS já informa a cena nova a quem pergunta, mas só avisa no fim.</summary>
+    public TimeSpan Transition { get; set; }
 
     public bool ReportsIds { get; set; } = reportsIds;
 
@@ -73,7 +78,11 @@ public sealed class FakeObs(string password = "segredo", bool reportsIds = true)
     {
         if (scene == ActiveScene) return; // o OBS só avisa quando muda
         ActiveScene = scene;
-        await SendEventAsync("CurrentProgramSceneChanged", DescribeScene(scene));
+        await SendEventAsync("SceneTransitionStarted", new JsonObject { ["transitionName"] = "Fade" });
+        if (Transition == TimeSpan.Zero) await FinishAsync();
+        else _ = Task.Delay(Transition).ContinueWith(_ => FinishAsync(), TaskScheduler.Default);
+
+        Task FinishAsync() => SendEventAsync("CurrentProgramSceneChanged", DescribeScene(scene));
     }
 
     public async Task RenameAsync(string before, string after)
@@ -92,8 +101,50 @@ public sealed class FakeObs(string password = "segredo", bool reportsIds = true)
         // Uma cena recriada com o mesmo nome é outra cena, com outro identificador.
         foreach (var removed in _scenes.Except(scenes)) _ids.Remove(removed);
         _scenes = [.. scenes];
-        return SendEventAsync("SceneListChanged", new JsonObject { ["scenes"] = DescribeScenes() });
+        return SendSceneListAsync();
     }
+
+    public async Task DeleteAsync(string scene)
+    {
+        _scenes.Remove(scene);
+        if (ActiveScene == scene) await SwitchAsync(_scenes[0]);
+        await SendSceneListAsync();
+    }
+
+    /// <summary>A mesma cena volta, e para o ar. Mas o OBS 33 avisa, por engano, que a outra é que está nele.</summary>
+    public async Task UndoDeleteAsync(string scene)
+    {
+        var other = ActiveScene;
+        _scenes.Add(scene);
+        ActiveScene = scene;
+        await SendSceneListAsync();
+        await SendEventAsync("CurrentProgramSceneChanged", DescribeScene(other));
+    }
+
+    /// <summary>Abre outra coleção de cenas. Nesse meio tempo, o OBS recusa os pedidos.</summary>
+    public async Task OpenCollectionAsync(string name, params string[] scenesIfNew)
+    {
+        await SendEventAsync("CurrentSceneCollectionChanging", new JsonObject { ["sceneCollectionName"] = _collection });
+        _requestsBeforeReady = 3;
+        _collections[_collection] = _scenes;
+        _collection = name;
+        _scenes = _collections.TryGetValue(name, out var scenes) ? scenes : _collections[name] = [.. scenesIfNew];
+        ActiveScene = _scenes[0];
+        await SendEventAsync("CurrentSceneCollectionChanged", new JsonObject { ["sceneCollectionName"] = name });
+    }
+
+    /// <summary>Começa a fechar. Versões antigas ainda respondem, enquanto as cenas vão sumindo da memória.</summary>
+    public async Task StartClosingAsync()
+    {
+        await SendEventAsync("ExitStarted", []);
+        _scenes = [_scenes[0]];
+        await SendSceneListAsync();
+    }
+
+    private Task SendSceneListAsync() => SendEventAsync("SceneListChanged", new JsonObject { ["scenes"] = DescribeScenes() });
+
+    /// <summary>Um aviso de outro plugin do OBS, que não interessa ao MeuDeck.</summary>
+    public Task SendPluginEventAsync() => SendEventAsync("VendorEvent", new JsonObject { ["vendorName"] = "outro-plugin" });
 
     /// <summary>Uma mensagem fora do combinado, como a de uma versão futura do OBS.</summary>
     public Task SendNonsenseAsync() => _client!.SendAsync("[]"u8.ToArray(), WebSocketMessageType.Text, true, CancellationToken.None);
@@ -128,6 +179,14 @@ public sealed class FakeObs(string password = "segredo", bool reportsIds = true)
             case var _ when _requestsBeforeReady > 0:
                 _requestsBeforeReady--;
                 (code, comment) = (207, "OBS is not ready to perform the request.");
+                break;
+            case "GetSceneCollectionList":
+                _collections[_collection] = _scenes;
+                data = new JsonObject
+                {
+                    ["currentSceneCollectionName"] = _collection,
+                    ["sceneCollections"] = new JsonArray([.. _collections.Keys.Select(name => (JsonNode)name)]),
+                };
                 break;
             case "GetSceneList":
                 data = new JsonObject { ["currentProgramSceneName"] = ActiveScene, ["scenes"] = DescribeScenes() };

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net.WebSockets;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
@@ -16,6 +17,8 @@ public sealed class ObsStudio(Func<ObsSettings> readSettings, TimeSpan retryDela
 
     /// <summary>Terminar de abrir costuma ser questão de instantes: pergunta mais vezes.</summary>
     private readonly TimeSpan _readyDelay = retryDelay / 10;
+    /// <summary>Quanto tempo sem novidades antes de conferir as cenas.</summary>
+    private readonly TimeSpan _settleDelay = retryDelay / 3;
     private readonly CancellationTokenSource _stop = new();
     private Task _running = Task.CompletedTask;
     private volatile CancellationTokenSource? _attempt;
@@ -27,6 +30,12 @@ public sealed class ObsStudio(Func<ObsSettings> readSettings, TimeSpan retryDela
 
     /// <summary>Uma cena mudou de nome no OBS; informa o antigo e o novo.</summary>
     public event Action<string, string>? SceneRenamed;
+
+    /// <summary>
+    /// As cenas foram relidas depois de um tempo sem novidades. Até aqui, uma cena que falta podia ser só
+    /// uma mudança no meio do caminho.
+    /// </summary>
+    public event Action? ScenesSettled;
 
     public void Start() => _running = Task.Run(RunAsync);
 
@@ -124,28 +133,69 @@ public sealed class ObsStudio(Func<ObsSettings> readSettings, TimeSpan retryDela
         try
         {
             await LoadScenesAsync(connection, cancellation);
-            await foreach (var item in connection.Events.ReadAllAsync(cancellation))
+            var quiet = Stopwatch.StartNew(); // desde a última novidade sobre as cenas
+            var isSettled = false;
+            var isUnstable = false; // trocando de coleção ou fechando
+            var arrival = connection.Events.WaitToReadAsync(cancellation).AsTask();
+            while (true)
             {
-                switch (item.Type)
+                if (!isSettled && !isUnstable && !await CompletesWithinAsync(arrival, _settleDelay - quiet.Elapsed, cancellation))
                 {
-                    case "CurrentProgramSceneChanged":
-                        Publish(State with { ActiveScene = Text(item.Data, "sceneName") });
-                        break;
-                    case "SceneNameChanged":
-                        if (Text(item.Data, "oldSceneName") is { } before && Text(item.Data, "sceneName") is { } after)
-                            SceneRenamed?.Invoke(before, after);
-                        await LoadScenesAsync(connection, cancellation);
-                        break;
-                    case "SceneListChanged" or "CurrentSceneCollectionChanged":
-                        await LoadScenesAsync(connection, cancellation);
-                        break;
+                    await LoadScenesAsync(connection, cancellation);
+                    if (connection.Events.TryPeek(out _)) continue; // pode ser o começo de uma troca de coleção
+                    isSettled = true;
+                    ScenesSettled?.Invoke();
+                    continue;
                 }
+                if (!await arrival) return;
+                while (connection.Events.TryRead(out var item))
+                {
+                    isUnstable = item.Type switch
+                    {
+                        "CurrentSceneCollectionChanging" or "ExitStarted" => true,
+                        "CurrentSceneCollectionChanged" => false,
+                        _ => isUnstable,
+                    };
+                    if (!await HandleAsync(connection, item, cancellation)) continue;
+                    isSettled = false;
+                    quiet.Restart();
+                }
+                arrival = connection.Events.WaitToReadAsync(cancellation).AsTask();
             }
         }
         finally
         {
             _connection = null;
         }
+    }
+
+    private static async Task<bool> CompletesWithinAsync(Task task, TimeSpan time, CancellationToken cancellation)
+    {
+        if (!task.IsCompleted && time > TimeSpan.Zero) await Task.WhenAny(task, Task.Delay(time, cancellation));
+        return task.IsCompleted;
+    }
+
+    /// <summary>
+    /// Devolve verdadeiro se o aviso tem a ver com as cenas. Ele só diz que algo mudou; o que vale é o que o
+    /// OBS responde em seguida. O aviso da cena no ar, por exemplo, chega no fim da transição, que pode levar
+    /// segundos, e ao desfazer uma exclusão ele informa a cena errada.
+    /// </summary>
+    private async Task<bool> HandleAsync(ObsConnection connection, ObsEvent item, CancellationToken cancellation)
+    {
+        switch (item.Type)
+        {
+            case "SceneNameChanged":
+                if (Text(item.Data, "oldSceneName") is { } before && Text(item.Data, "sceneName") is { } after)
+                    SceneRenamed?.Invoke(before, after);
+                break;
+            case "SceneTransitionStarted" or "CurrentProgramSceneChanged"
+                or "SceneListChanged" or "SceneCollectionListChanged" or "CurrentSceneCollectionChanged":
+                break;
+            default:
+                return false;
+        }
+        await LoadScenesAsync(connection, cancellation);
+        return true;
     }
 
     /// <summary>
@@ -158,11 +208,20 @@ public sealed class ObsStudio(Func<ObsSettings> readSettings, TimeSpan retryDela
         {
             try
             {
+                var collections = await connection.RequestAsync("GetSceneCollectionList", null, cancellation);
                 var answer = await connection.RequestAsync("GetSceneList", null, cancellation);
                 var scenes = answer.GetProperty("scenes").EnumerateArray()
                     .Select(scene => new ObsScene(Text(scene, "sceneName")!, Text(scene, "sceneUuid")))
                     .Reverse(); // o OBS devolve de baixo para cima
-                Publish(new ObsState(ObsStatus.Connected, [.. scenes], Text(answer, "currentProgramSceneName")));
+
+                // As cenas são mesmo desta coleção, e não da seguinte?
+                var collection = Text(collections, "currentSceneCollectionName");
+                var again = await connection.RequestAsync("GetSceneCollectionList", null, cancellation);
+                if (Text(again, "currentSceneCollectionName") != collection) continue;
+
+                Publish(new ObsState(
+                    ObsStatus.Connected, [.. scenes], Text(answer, "currentProgramSceneName"), collection,
+                    collections.GetProperty("sceneCollections").GetArrayLength() == 1));
                 return;
             }
             catch (ObsRequestException ex) when (ex.IsNotReady)

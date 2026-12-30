@@ -14,8 +14,14 @@ public interface IActionHandler
 
     Task<ActionResult> ExecuteAsync(DeckAction action, PairedDevice device, CancellationToken cancellation);
 
+    /// <summary>O que a pessoa pode escolher, deste tipo, para uma tecla.</summary>
+    ActionGroup Offers { get; }
+
+    /// <summary>A mesma ação como ela aparece na lista, ainda que já não conste nela.</summary>
+    ActionOffer Describe(DeckAction action);
+
     /// <summary>Aparência ao vivo do botão, ou nulo se ela nunca muda.</summary>
-    ButtonState? GetState(DeckAction action) => null;
+    ButtonState? GetState(DeckButton button) => null;
 
     /// <summary>Avisa que <see cref="GetState"/> passou a devolver outra coisa.</summary>
     event Action? StateChanged

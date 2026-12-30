@@ -52,6 +52,16 @@ public sealed class ObsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Destaque_muda_quando_a_transicao_comeca_e_nao_quando_termina()
+    {
+        _obs.Transition = TimeSpan.FromSeconds(30);
+        Assert.True((await PressAsync("Jogo")).Ok);
+        await UntilAsync(() => ActiveButton() == "Jogo");
+        await _obs.SwitchAsync("Câmera");
+        await UntilAsync(() => ActiveButton() == "Câmera");
+    }
+
+    [Fact]
     public async Task Fechar_o_obs_apaga_as_cenas_e_reabrir_reconecta_sozinho()
     {
         await _obs.CloseAsync();
@@ -108,12 +118,110 @@ public sealed class ObsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Cena_que_saiu_do_obs_mantem_o_botao_em_repouso_e_explica()
+    public async Task Cena_apagada_no_obs_sai_do_painel()
     {
         await _obs.SetScenesAsync("Início", "Câmera");
-        await UntilAsync(() => Studio.State.Scenes.Count == 2);
+        await UntilAsync(() => SceneNames().Length == 2);
+        Assert.Equal(["Início", "Câmera"], SceneNames());
+        Assert.NotNull(_test.Runtime.Config.Current.FindButton("spotify-next"));
+    }
+
+    [Fact]
+    public async Task Avisos_frequentes_de_outro_plugin_nao_seguram_a_tecla_da_cena_apagada()
+    {
+        await _obs.SetScenesAsync("Início", "Câmera");
+        await UntilAsync(() =>
+        {
+            _ = _obs.SendPluginEventAsync();
+            return SceneNames().Length == 2;
+        });
+    }
+
+    [Fact]
+    public async Task Cena_apagada_com_o_meudeck_fechado_tambem_sai()
+    {
+        await UntilAsync(() => Action("Jogo").Collection == "Principal");
+        var folder = Directory.CreateDirectory(Path.Combine(_test.Folder, "ao-reabrir")).FullName;
+        File.Copy(Path.Combine(_test.Folder, "config.json"), Path.Combine(folder, "config.json"));
+        await _obs.SetScenesAsync("Início", "Câmera");
+        await _obs.OpenCollectionAsync("Outra", "Bônus"); // com duas coleções, a cena que falta poderia ser da outra
+        await _obs.OpenCollectionAsync("Principal");
+
+        await using var again = new TestRuntime(folder) { ObsSettings = _test.ObsSettings };
+        again.Runtime.Obs.Reconnect();
+        await UntilAsync(() => SceneNames(again).Length == 2);
+        Assert.Equal(["Início", "Câmera"], SceneNames(again));
+    }
+
+    /// <summary>Quem vem de uma versão que não guardava a coleção pode ter teclas de cenas já apagadas.</summary>
+    [Fact]
+    public async Task Tecla_antiga_sem_colecao_sai_se_o_obs_so_tem_uma()
+    {
+        AddOldButton();
+        await _obs.SwitchAsync("Câmera");
+        await UntilAsync(() => FindScene(_test, "Antiga") is null);
+        Assert.Equal(["Início", "Jogo", "Câmera"], SceneNames());
+    }
+
+    [Fact]
+    public async Task Tecla_antiga_sem_colecao_fica_se_a_cena_puder_ser_de_outra()
+    {
+        await _obs.OpenCollectionAsync("Outra", "Bônus");
+        await UntilAsync(() => FindScene(_test, "Bônus") is not null);
+        AddOldButton();
+        await _obs.SetScenesAsync("Bônus", "Extra");
+        await SettleAsync();
+        Assert.NotNull(FindScene(_test, "Antiga"));
+    }
+
+    private void AddOldButton() => _test.Runtime.Config.Update(config => config.AddButtons(
+        [new DeckButton("antiga", "Antiga", "scene", "#7048e8", new ObsSceneAction("Antiga", "id-antigo"))]));
+
+    [Fact]
+    public async Task Trocar_de_colecao_de_cenas_nao_tira_nenhuma_tecla()
+    {
+        await _obs.OpenCollectionAsync("Outra", "Bônus");
+        await UntilAsync(() => FindScene(_test, "Bônus") is not null);
+        await SettleAsync();
+        Assert.Equal(["Início", "Jogo", "Câmera", "Bônus"], SceneNames());
         Assert.False(StateOf("Jogo").Available);
         Assert.Contains("não está no OBS", (await PressAsync("Jogo")).Message);
+
+        // Agora sim: apagada enquanto a coleção dela estava aberta.
+        await _obs.SetScenesAsync("Bônus", "Extra");
+        await _obs.SetScenesAsync("Extra");
+        await UntilAsync(() => FindScene(_test, "Bônus") is null);
+
+        await _obs.OpenCollectionAsync("Principal");
+        await UntilAsync(() => StateOf("Jogo").Available);
+        await SettleAsync();
+        Assert.Equal(["Início", "Jogo", "Câmera", "Extra"], SceneNames());
+    }
+
+    [Fact]
+    public async Task Obs_fechando_nao_tira_nenhuma_tecla()
+    {
+        await _obs.StartClosingAsync();
+        await UntilAsync(() => Studio.State.Scenes.Count == 1);
+        await SettleAsync();
+        await _obs.CloseAsync();
+        await UntilAsync(() => Studio.State.Status == ObsStatus.Closed);
+        Assert.Equal(3, SceneNames().Length);
+    }
+
+    [Fact]
+    public async Task Desfazer_no_obs_devolve_a_mesma_tecla_ao_mesmo_lugar()
+    {
+        ReplaceButton("Jogo", button => button with { Name = "Partida", Color = "#ff0000" });
+        var before = _test.Runtime.Config.Current.Pages[0].Buttons.Select(button => (button.Id, button.Name, button.Color)).ToList();
+
+        await _obs.DeleteAsync("Jogo");
+        await UntilAsync(() => FindScene(_test, "Partida") is null);
+        await _obs.UndoDeleteAsync("Jogo");
+        await UntilAsync(() => FindScene(_test, "Partida") is not null);
+
+        Assert.Equal(before, _test.Runtime.Config.Current.Pages[0].Buttons.Select(button => (button.Id, button.Name, button.Color)));
+        await UntilAsync(() => ActiveButton() == "Partida"); // apesar do aviso errado do OBS
     }
 
     [Fact]
@@ -121,14 +229,33 @@ public sealed class ObsTests : IAsyncLifetime
     {
         var id = FindScene(_test, "Jogo")!.Id;
         await _obs.SetScenesAsync("Início", "Câmera");
-        await UntilAsync(() => Studio.State.Scenes.Count == 2);
+        await UntilAsync(() => FindScene(_test, "Jogo") is null);
         await _obs.SetScenesAsync("Início", "Câmera", "Jogo");
-        await UntilAsync(() => Studio.State.Scenes.Count == 3);
+        await UntilAsync(() => FindScene(_test, "Jogo") is not null);
 
         await _obs.RenameAsync("Jogo", "Partida");
         await UntilAsync(() => FindScene(_test, "Partida") is not null);
         Assert.Equal(id, FindScene(_test, "Partida")!.Id);
         Assert.Equal(3, SceneNames().Length);
+    }
+
+    /// <summary>A cena voltou, mas a tecla dela já faz outra coisa: não pode ser duplicada.</summary>
+    [Fact]
+    public async Task Tecla_que_mudou_de_acao_nao_e_trazida_de_volta_pela_cena()
+    {
+        await _obs.SetScenesAsync("Início", "Câmera");
+        await UntilAsync(() => FindScene(_test, "Jogo") is null);
+        await _obs.SetScenesAsync("Início", "Câmera", "Jogo");
+        await UntilAsync(() => FindScene(_test, "Jogo") is not null);
+        ReplaceButton("Jogo", button => button with { Action = new TestAction() });
+
+        await _obs.SetScenesAsync("Início", "Câmera");
+        await UntilAsync(() => Studio.State.Scenes.Count == 2);
+        await _obs.SetScenesAsync("Início", "Câmera", "Jogo");
+        await UntilAsync(() => FindScene(_test, "Jogo") is not null);
+
+        var ids = _test.Runtime.Config.Current.Pages[0].Buttons.Select(button => button.Id).ToList();
+        Assert.Equal(ids.Distinct(), ids);
     }
 
     [Fact]
@@ -219,6 +346,9 @@ public sealed class ObsTests : IAsyncLifetime
 
     private static DeckButton? FindScene(TestRuntime test, string name) =>
         test.Runtime.Config.Current.Pages[0].Buttons.FirstOrDefault(button => button.Action is ObsSceneAction && button.Name == name);
+
+    /// <summary>Tempo de sobra para o MeuDeck conferir as cenas e tirar as que faltam, se fosse o caso.</summary>
+    private static Task SettleAsync() => Task.Delay(400, TestContext.Current.CancellationToken);
 
     private static async Task UntilAsync(Func<bool> check)
     {

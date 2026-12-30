@@ -19,7 +19,10 @@ public sealed record ObsScene(string Name, string? Id = null);
 
 /// <param name="Scenes">Na mesma ordem da lista de cenas do OBS.</param>
 /// <param name="ActiveScene">Nome da cena no ar. Dentro do OBS, os nomes não se repetem.</param>
-public sealed record ObsState(ObsStatus Status, IReadOnlyList<ObsScene> Scenes, string? ActiveScene)
+/// <param name="Collection">Coleção de cenas aberta no OBS.</param>
+/// <param name="IsOnlyCollection">Não há outra coleção em que uma cena que falta na lista possa estar.</param>
+public sealed record ObsState(
+    ObsStatus Status, IReadOnlyList<ObsScene> Scenes, string? ActiveScene, string? Collection = null, bool IsOnlyCollection = false)
 {
     public static ObsState Without(ObsStatus status) => new(status, [], null);
 
@@ -38,8 +41,14 @@ public sealed record ObsState(ObsStatus Status, IReadOnlyList<ObsScene> Scenes, 
         Scenes.FirstOrDefault(scene => action.SceneId is not null && scene.Id == action.SceneId)
         ?? Scenes.FirstOrDefault(scene => scene.Name == action.Scene);
 
+    /// <summary>A cena de um botão foi apagada, e não só está em outra coleção. Na dúvida, responde que não.</summary>
+    public bool IsDeleted(ObsSceneAction action) =>
+        Status == ObsStatus.Connected && Find(action) is null
+        && (IsOnlyCollection || (Collection is not null && Collection == action.Collection));
+
     public bool Equals(ObsState? other) =>
-        other is not null && Status == other.Status && ActiveScene == other.ActiveScene && Scenes.SequenceEqual(other.Scenes);
+        other is not null && Status == other.Status && ActiveScene == other.ActiveScene && Collection == other.Collection
+        && IsOnlyCollection == other.IsOnlyCollection && Scenes.SequenceEqual(other.Scenes);
 
     public override int GetHashCode() => HashCode.Combine(Status, ActiveScene, Scenes.Count);
 }

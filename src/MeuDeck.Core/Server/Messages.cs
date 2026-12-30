@@ -1,13 +1,15 @@
 using MeuDeck.Core.Actions;
 using MeuDeck.Core.Config;
+using MeuDeck.Core.Editing;
 
 namespace MeuDeck.Core.Server;
 
 /// <summary>
-/// Tudo o que o celular pode dizer: "ping" para medir a conexão e "press" com o identificador de um
-/// botão. Não há campo para comando, caminho ou parâmetro.
+/// Tudo o que o celular pode dizer: "ping" para medir a conexão, "press" com o identificador de um botão,
+/// "catalog" para saber o que pode pôr em uma tecla e "edit" para mudar o painel. Não há campo para
+/// comando, caminho ou parâmetro.
 /// </summary>
-internal sealed record ClientMessage(string? Type, string? Button, long Seq);
+internal sealed record ClientMessage(string Type, long Seq, string? Button = null, DeckEdit? Edit = null);
 
 internal static class ServerMessages
 {
@@ -38,7 +40,23 @@ internal static class ServerMessages
         };
     }
 
+    /// <summary>O que o celular pode escolher e o que cada tecla já faz, em palavras.</summary>
+    public static object Catalog(long seq, ActionCatalog catalog, DeckConfig config) => new
+    {
+        type = "catalog",
+        seq,
+        groups = catalog.Groups.Select(group => new { group.Name, group.Note, actions = group.Offers.Select(offer => Offer(offer)) }),
+        buttons = config.Pages.SelectMany(page => page.Buttons).ToDictionary(
+            button => button.Id,
+            button => catalog.Describe(button.Action) is { } offer ? Offer(offer, catalog.GroupOf(button.Action)) : null),
+    };
+
     public static object Pong(long seq) => new { type = "pong", seq };
 
     public static object Result(long seq, ActionResult result) => new { type = "result", seq, result.Ok, result.Message };
+
+    public static object Result(long seq, EditResult result) => new { type = "result", seq, result.Ok, result.Message, result.Id };
+
+    private static object Offer(ActionOffer offer, string? group = null) =>
+        new { offer.Key, group, offer.Label, offer.Name, offer.Icon, offer.Color, offer.IconImage, offer.Note };
 }

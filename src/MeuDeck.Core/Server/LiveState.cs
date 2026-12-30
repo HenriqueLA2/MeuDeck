@@ -28,7 +28,7 @@ public sealed class LiveState
             foreach (var button in _config.Current.Pages.SelectMany(page => page.Buttons))
             {
                 var handler = _handlers.FirstOrDefault(candidate => candidate.CanHandle(button.Action));
-                if (handler?.GetState(button.Action) is { } state) states[button.Id] = state;
+                if (handler?.GetState(button) is { } state) states[button.Id] = state;
             }
             return states;
         }

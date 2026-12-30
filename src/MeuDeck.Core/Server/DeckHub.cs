@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.WebSockets;
 using MeuDeck.Core.Actions;
 using MeuDeck.Core.Config;
+using MeuDeck.Core.Editing;
 using MeuDeck.Core.Security;
 using Microsoft.Extensions.Logging;
 
@@ -10,10 +11,10 @@ namespace MeuDeck.Core.Server;
 
 public sealed record ConnectedPhone(string DeviceId, string Name, IPAddress Address, DateTimeOffset ConnectedAt);
 
-/// <summary>Reúne os celulares conectados, recebe os toques e distribui as atualizações.</summary>
+/// <summary>Reúne os celulares conectados, recebe os toques e as edições e distribui as atualizações.</summary>
 public sealed class DeckHub(
     string machineName, ConfigStore config, LiveState live, DeviceRegistry devices, ActionDispatcher dispatcher,
-    TimeProvider time, ILogger<DeckHub> logger)
+    DeckEditor editor, TimeProvider time, ILogger<DeckHub> logger)
 {
     /// <summary>Códigos de fechamento combinados com o painel (faixa 4000 a 4999, de uso livre).</summary>
     public const int AccessRevoked = 4001;
@@ -63,6 +64,13 @@ public sealed class DeckHub(
                     case "press":
                         Interlocked.Decrement(ref pressesRunning);
                         client.Send(ServerMessages.Result(message.Seq, new ActionResult(false, "Muitos toques de uma vez.")));
+                        break;
+                    case "catalog":
+                        client.Send(ServerMessages.Catalog(message.Seq, editor.Catalog, config.Current));
+                        break;
+                    // Uma por vez e na ordem em que chegam: cada mudança parte do resultado da anterior.
+                    case "edit" when message.Edit is { } edit:
+                        client.Send(ServerMessages.Result(message.Seq, editor.Apply(edit)));
                         break;
                 }
             });

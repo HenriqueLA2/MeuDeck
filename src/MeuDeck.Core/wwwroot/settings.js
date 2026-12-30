@@ -1,6 +1,6 @@
 import { h } from './dom.js';
-import { icon } from './icons.js';
 import { installation } from './install.js';
+import { Sheet, action } from './sheet.js';
 
 const AWAKE_TEXT = {
   on: 'A tela não apaga enquanto o painel estiver aberto.',
@@ -13,35 +13,35 @@ const AWAKE_TEXT = {
 export class Settings {
   #screen;
   #connection;
+  #onEdit;
   #onUnpaired;
-  #dialog = h('dialog', { class: 'settings', 'aria-labelledby': 'settings-title' });
+  #sheet = new Sheet(() => this.#stopWatching());
+  #timer = null;
+  #refresh = () => this.#showState();
   #awakeText = h('span');
   #connectionText = h('span');
 
-  constructor({ screen, connection, onUnpaired }) {
+  constructor({ screen, connection, onEdit, onUnpaired }) {
     this.#screen = screen;
     this.#connection = connection;
+    this.#onEdit = onEdit;
     this.#onUnpaired = onUnpaired;
   }
 
   open() {
-    const refresh = () => this.#refresh();
-    const timer = setInterval(refresh, 1000);
-    this.#screen.addEventListener('change', refresh);
-    this.#dialog.addEventListener('close', () => {
-      clearInterval(timer);
-      this.#screen.removeEventListener('change', refresh);
-      this.#dialog.remove();
-    }, { once: true });
-
+    this.#timer = setInterval(this.#refresh, 1000);
+    this.#screen.addEventListener('change', this.#refresh);
     this.#showMain();
-    document.body.append(this.#dialog);
-    this.#dialog.showModal();
   }
 
-  close() { this.#dialog.close(); }
+  close() { this.#sheet.close(); }
 
-  #refresh() {
+  #stopWatching() {
+    clearInterval(this.#timer);
+    this.#screen.removeEventListener('change', this.#refresh);
+  }
+
+  #showState() {
     const { state, pcName, latency } = this.#connection;
     this.#awakeText.textContent = AWAKE_TEXT[this.#screen.awake];
     this.#connectionText.textContent = state !== 'online'
@@ -51,10 +51,13 @@ export class Settings {
 
   #showMain() {
     const screen = this.#screen;
-    this.#refresh();
-    this.#dialog.replaceChildren(
-      this.#header('Ajustes', 'Fechar', 'close', () => this.close()),
+    this.#showState();
+    this.#sheet.show('Ajustes', {},
       h('div', { class: 'list' },
+        action('Editar o painel', 'Criar, mudar e organizar as teclas. Segurar uma tecla também abre a edição.', () => {
+          this.close();
+          this.#onEdit();
+        }),
         !screen.installed && toggle('Tela cheia', 'Liga no primeiro toque em uma tecla.', screen.autoFullscreen,
           (value) => { screen.autoFullscreen = value; }),
         toggle('Tela sempre acesa', this.#awakeText, screen.keepAwake, (value) => { screen.keepAwake = value; }),
@@ -78,8 +81,7 @@ export class Settings {
   }
 
   #showCertificateGuide() {
-    this.#dialog.replaceChildren(
-      this.#header('Remover o aviso do Chrome', 'Voltar', 'back', () => this.#showMain()),
+    this.#sheet.show('Remover o aviso do Chrome', { back: () => this.#showMain() },
       h('div', { class: 'guide' },
         h('p', {}, 'O certificado identifica o seu PC. Ele só vale para endereços da rede local e não serve para sites da internet.'),
         h('ol', {},
@@ -93,8 +95,7 @@ export class Settings {
   }
 
   #showUnpair() {
-    this.#dialog.replaceChildren(
-      this.#header('Desconectar este celular?', 'Voltar', 'back', () => this.#showMain()),
+    this.#sheet.show('Desconectar este celular?', { back: () => this.#showMain() },
       h('div', { class: 'guide' },
         h('p', {}, `Para usar o painel de novo, digite o PIN que aparece em ${this.#connection.pcName}.`),
         h('button', { class: 'button danger', type: 'button', onclick: () => this.#unpair() }, 'Desconectar')));
@@ -110,16 +111,7 @@ export class Settings {
     this.close();
     this.#onUnpaired();
   }
-
-  #header(title, label, shape, onClick) {
-    return h('header', { class: 'header' },
-      h('h2', { id: 'settings-title' }, title),
-      h('button', { class: 'command', type: 'button', 'aria-label': label, onclick: onClick }, icon(shape)));
-  }
 }
-
-const action = (title, text, onClick, kind = '') =>
-  h('button', { class: `row ${kind}`, type: 'button', onclick: onClick }, h('strong', {}, title), h('span', {}, text));
 
 const toggle = (title, text, on, onChange) =>
   h('label', { class: 'row toggle' }, h('strong', {}, title), typeof text === 'string' ? h('span', {}, text) : text,

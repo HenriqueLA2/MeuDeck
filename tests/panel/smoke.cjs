@@ -2,7 +2,7 @@
 // Uso: node smoke.cjs <pin> <endereço> <senha do OBS>
 const assert = require('node:assert/strict');
 const { ObsClient } = require('./obs-client.cjs');
-const { TEST_KEY, launch, openPhone, pair } = require('./phone.cjs');
+const { Finger, TEST_KEY, arrive, launch, openPhone, pair } = require('./phone.cjs');
 
 const PLAY_KEY = '.key[aria-label^="Tocar"]';
 
@@ -18,6 +18,7 @@ const PLAY_KEY = '.key[aria-label^="Tocar"]';
 
     await controlSpotify(page);
     await controlObs(page, obsPassword);
+    await editDeck(page);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
@@ -79,11 +80,66 @@ async function controlObs(page, password) {
   assert.equal(await page.locator('.key[aria-pressed="true"]').count(), 1);
   console.log('ok  trocar no OBS move o destaque no painel');
 
+  await obs.request('SetCurrentSceneTransition', { transitionName: 'Fade' });
+  await obs.request('SetCurrentSceneTransitionDuration', { transitionDuration: 4000 });
+  const start = Date.now();
+  await page.tap('.key[aria-label="Início"]');
+  await highlighted('Início');
+  assert.ok(Date.now() - start < 3000, 'o destaque não pode esperar a transição de 4 segundos terminar');
+  await obs.request('SetCurrentSceneTransitionDuration', { transitionDuration: 300 });
+  console.log(`ok  o destaque acompanha o começo de uma transição longa (${Date.now() - start} ms)`);
+
   await obs.request('SetSceneName', { sceneName: 'Câmera', newSceneName: 'Câmera 2' });
   await page.waitForSelector('.key[aria-label="Câmera 2"]');
   await obs.request('CreateScene', { sceneName: 'Extra' });
   await page.waitForSelector('.key[aria-label="Extra"]');
   assert.equal(await page.locator('.key[aria-pressed]').count(), 5);
   console.log('ok  cena renomeada e cena nova chegam ao painel');
+
+  await obs.request('RemoveScene', { sceneName: 'Extra' });
+  await page.waitForSelector('.key[aria-label="Extra"]', { state: 'detached' });
+  assert.equal(await page.locator('.key[aria-pressed]').count(), 4);
+  console.log('ok  cena apagada no OBS sai do painel');
+
+  await obs.request('CreateSceneCollection', { sceneCollectionName: 'Outra' });
+  const { scenes: [{ sceneName: onlyHere }] } = await obs.request('GetSceneList');
+  await highlighted(onlyHere);
+  await page.waitForTimeout(4000); // tempo de sobra para o MeuDeck tirar as outras, se errasse
+  assert.equal(await page.locator('.key[aria-label="Jogo"][data-idle]').count(), 1);
+  await obs.request('SetCurrentSceneCollection', { sceneCollectionName: 'Teste' });
+  await highlighted(await onAir());
+  await page.waitForTimeout(4000);
+  assert.equal(await page.locator('.key[aria-pressed]').count(), 4);
+  assert.equal(await page.locator(`.key[aria-label="${onlyHere}"][data-idle]`).count(), 1);
+  console.log('ok  trocar de coleção de cenas não tira nenhuma tecla');
   obs.close();
+}
+
+/** Organiza o painel como uma pessoa faria, com o dedo. O resultado é conferido no arquivo, no PC. */
+async function editDeck(page) {
+  const finger = await Finger.on(page);
+  const editing = (name) => `.key[aria-label="Editar ${name}"]`;
+  await finger.press('.key[aria-label="Jogo"]');
+  await page.waitForSelector('.deck[data-editing][data-dragging]');
+  await finger.moveTo(editing('Início'));
+  await finger.release();
+
+  await page.tap('[aria-label="Nova página"]');
+  await page.fill('.sheet input', 'Transmissão');
+  await page.tap('text=Criar página');
+  await arrive(page, 'Transmissão');
+  await page.tap('.grid[aria-label="Transmissão"] .add');
+  await page.tap('text=Trazer teclas de outra página');
+  for (const name of ['Jogo', 'Início']) await page.tap(`.offer:has-text("${name}") input`);
+  await page.tap('text=Trazer 2 teclas');
+  await page.tap(editing('Jogo'));
+  await page.fill('.workbench input', 'Partida');
+  await page.tap('.swatch input[aria-label="Vermelho"]');
+  await page.tap('text=Salvar');
+  await finger.drag(editing('Partida'), '.trash');
+  await page.tap('text=Desfazer');
+  await page.waitForSelector(editing('Partida'));
+  await page.tap('text=Concluir');
+  await page.waitForSelector('.key[aria-label="Partida"]');
+  console.log('ok  o painel é organizado pelo celular, com o dedo');
 }

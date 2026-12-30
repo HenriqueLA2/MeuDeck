@@ -13,6 +13,7 @@
   --cap-legend: #767e89;
   --slot: #090a0c;
   --line: #1f2226;
+  --outline: #636b77;
   --text: #f3f4f6;
   --muted: #a0a7b1;
   --green: #35d07f;
@@ -42,8 +43,9 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
-h1, h2, p, ol { margin: 0; }
-button, input { font: inherit; color: inherit; }
+h1, h2, h3, p, ol { margin: 0; }
+[hidden] { display: none !important; }
+button, input, select { font: inherit; color: inherit; }
 button { border: 0; background: none; cursor: pointer; }
 svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 :focus-visible { outline: 3px solid #9dbbff; outline-offset: 3px; }
@@ -61,7 +63,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
   background: var(--cap);
   color: var(--text);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / .08);
-  transition: transform .08s;
+  transition: transform .08s, scale .15s;
 }
 
 .key:active { transform: translateY(2px) scale(.97); }
@@ -71,45 +73,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
   box-shadow: inset 0 0 0 1px var(--line);
 }
 
-/* ---------- Painel ---------- */
-
-.deck {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  height: 100dvh;
-  padding:
-    max(var(--edge), env(safe-area-inset-top)) max(var(--edge), env(safe-area-inset-right))
-    max(6px, env(safe-area-inset-bottom)) max(var(--edge), env(safe-area-inset-left));
-}
-
-.area { flex: 1; min-width: 0; min-height: 0; container-type: size; }
-
-/* Três teclas no lado menor da tela: 3 colunas em pé, 3 linhas deitado. */
-.grid {
-  --key: clamp(84px, (100cqmin - 2 * var(--gap)) / 3, 150px);
-  display: grid;
-  grid-template-columns: repeat(auto-fill, var(--key));
-  grid-auto-rows: var(--key);
-  gap: var(--gap);
-  place-content: safe center;
-  /* A folga em volta deixa aparecer a luz e o anel das teclas encostadas na borda. */
-  height: calc(100% + 16px);
-  margin: -8px;
-  padding: 8px;
-  overflow-y: auto;
-  scrollbar-width: none;
-  mask-image: linear-gradient(to top, transparent, #000 var(--fade));
-  transition: --fade .2s;
-}
-
-/* Com teclas escondidas embaixo, a borda se apaga: é o sinal de que dá para rolar. */
-.grid[data-more] { --fade: 72px; }
-
-@property --fade { syntax: "<length>"; inherits: false; initial-value: 0px; }
-
-.grid .key {
+/* As teclas do painel têm legenda e luz própria; as do PIN, só o número. */
+.cap {
   grid-template-rows: 1fr auto;
   gap: 4px;
   padding: 14% 7% 9%;
@@ -135,29 +100,33 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 }
 
 /* A luz fica atrás da legenda. */
-.grid .key::before {
+.cap::before {
   content: "";
   position: absolute;
   inset: 0;
   z-index: -1;
   border-radius: inherit;
   background: var(--color);
-  background: radial-gradient(95% 85% at 50% 32%,
-    color-mix(in oklab, var(--color), white 24%), var(--color) 50%, color-mix(in oklab, var(--color), black 24%));
+  background: var(--light);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / .32), inset 0 -8px 14px rgb(0 0 0 / .14);
   opacity: 0;
   transition: opacity .12s;
 }
 
-.deck[data-light="on"] .key { color: var(--ink); box-shadow: 0 0 30px -10px var(--color); }
-
-/* Ao conectar, as teclas acendem em sequência, como um equipamento sendo ligado. */
-.deck[data-light="on"] .key::before {
-  opacity: 1;
-  animation: light-up .4s calc(var(--order) * 34ms) backwards;
+.cap, .swatch, .mini, .cell {
+  --light: radial-gradient(95% 85% at 50% 32%,
+    color-mix(in oklab, var(--color), white 24%), var(--color) 50%, color-mix(in oklab, var(--color), black 24%));
 }
 
-.deck[data-light="on"] .key:active::before { filter: brightness(1.2); }
+[data-light="on"] .cap { color: var(--ink); box-shadow: 0 0 30px -10px var(--color); }
+
+/* Ao conectar, as teclas acendem em sequência, como um equipamento sendo ligado. */
+[data-light="on"] .cap::before {
+  opacity: 1;
+  animation: light-up .4s calc(var(--order, 0) * 34ms) backwards;
+}
+
+[data-light="on"] .cap:active::before { filter: brightness(1.2); }
 
 /*
   Cenas do OBS, como em uma mesa de corte de TV: a que está no ar fica em luz plena, com o sinal
@@ -165,11 +134,11 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 */
 .tally { display: none; }
 
-.deck[data-light="on"] .key[aria-pressed="false"] { color: rgb(255 255 255 / .82); box-shadow: inset 0 1px 0 rgb(255 255 255 / .08); }
-.deck[data-light="on"] .key[aria-pressed="false"]::before { filter: brightness(.46) saturate(.8); }
-.deck[data-light="on"] .key[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--on-air), 0 0 34px -4px var(--on-air); }
+[data-light="on"] .cap[aria-pressed="false"] { color: rgb(255 255 255 / .82); box-shadow: inset 0 1px 0 rgb(255 255 255 / .08); }
+[data-light="on"] .cap[aria-pressed="false"]::before { filter: brightness(.46) saturate(.8); }
+[data-light="on"] .cap[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--on-air), 0 0 34px -4px var(--on-air); }
 
-.deck[data-light="on"] .key[aria-pressed="true"] .tally {
+[data-light="on"] .cap[aria-pressed="true"] .tally {
   display: block;
   position: absolute;
   top: 9%;
@@ -182,10 +151,10 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 }
 
 /* Aplicativos: fechados ficam à meia-luz; abertos acendem e ganham um traço, como na barra de tarefas. */
-.deck[data-light="on"] .key[data-open="false"] { color: rgb(255 255 255 / .82); box-shadow: inset 0 1px 0 rgb(255 255 255 / .08); }
-.deck[data-light="on"] .key[data-open="false"]::before { filter: brightness(.5); }
+[data-light="on"] .cap[data-open="false"] { color: rgb(255 255 255 / .82); box-shadow: inset 0 1px 0 rgb(255 255 255 / .08); }
+[data-light="on"] .cap[data-open="false"]::before { filter: brightness(.5); }
 
-.deck[data-light="on"] .key[data-open="true"] .tally {
+[data-light="on"] .cap[data-open="true"] .tally {
   display: block;
   position: absolute;
   bottom: 3%;
@@ -199,19 +168,19 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 }
 
 /* Em repouso: conectada, mas sem o que controlar agora. */
-.deck[data-light="on"] .key[data-idle] { color: var(--muted); box-shadow: inset 0 1px 0 rgb(255 255 255 / .08); }
-.deck[data-light="on"] .key[data-idle]::before { background: color-mix(in oklab, var(--color) 16%, var(--cap)); box-shadow: none; }
+[data-light="on"] .cap[data-idle] { color: var(--muted); box-shadow: inset 0 1px 0 rgb(255 255 255 / .08); }
+[data-light="on"] .cap[data-idle]::before { background: color-mix(in oklab, var(--color) 16%, var(--cap)); box-shadow: none; }
 
 /* Coberta por uma imagem, como a capa do álbum. A sombra embaixo garante a leitura do nome. */
-.key[data-image]::before {
+.cap[data-image]::before {
   background: linear-gradient(rgb(0 0 0 / .18), rgb(0 0 0 / .22) 40%, rgb(0 0 0 / .86)), var(--image) center / cover;
 }
 
-.deck[data-light="on"] .key[data-image] { color: #fff; box-shadow: 0 0 30px -12px rgb(255 255 255 / .55); }
-.key[data-image] .icon { filter: drop-shadow(0 1px 5px rgb(0 0 0 / .7)); }
+[data-light="on"] .cap[data-image] { color: #fff; box-shadow: 0 0 30px -12px rgb(255 255 255 / .55); }
+.cap[data-image] .icon { filter: drop-shadow(0 1px 5px rgb(0 0 0 / .7)); }
 
 /* Resposta do PC a um toque. */
-.grid .key::after {
+.cap::after {
   content: "";
   position: absolute;
   inset: -3px;
@@ -220,10 +189,160 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
   opacity: 0;
 }
 
-.key[data-result="ok"]::after { animation: confirm .5s; }
-.key[data-result="error"] { --ring: var(--red); animation: shake .32s; }
-.key[data-result="error"]::after { animation: confirm .9s; }
-.key[aria-busy="true"] .icon { animation: wait 1s infinite alternate; }
+.cap[data-result="ok"]::after { animation: confirm .5s; }
+.cap[data-result="error"] { --ring: var(--red); animation: shake .32s; }
+.cap[data-result="error"]::after { animation: confirm .9s; }
+.cap[aria-busy="true"] .icon { animation: wait 1s infinite alternate; }
+
+/* ---------- Painel ---------- */
+
+.deck {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100dvh;
+  padding:
+    max(var(--edge), env(safe-area-inset-top)) max(var(--edge), env(safe-area-inset-right))
+    max(6px, env(safe-area-inset-bottom)) max(var(--edge), env(safe-area-inset-left));
+}
+
+.area { position: relative; flex: 1; min-width: 0; min-height: 0; container-type: size; }
+
+/* As páginas ficam lado a lado, e a rolagem para sempre em uma delas. */
+.strip {
+  display: flex;
+  /* A folga em volta deixa aparecer a luz e o anel das teclas encostadas na borda. */
+  height: calc(100% + 16px);
+  margin: -8px calc(-1 * var(--edge));
+  overflow: auto hidden;
+  overscroll-behavior: none;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+
+/* Três teclas no lado menor da tela: 3 colunas em pé, 3 linhas deitado. */
+.grid {
+  --key: clamp(84px, (100cqmin - 2 * var(--gap)) / 3, 150px);
+  position: relative;
+  flex: 0 0 100%;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, var(--key));
+  grid-auto-rows: var(--key);
+  gap: var(--gap);
+  place-content: safe center;
+  padding: 8px var(--edge);
+  overflow: hidden auto;
+  scrollbar-width: none;
+  mask-image: linear-gradient(to top, transparent, #000 var(--fade));
+  transition: --fade .2s;
+}
+
+/* Com teclas escondidas embaixo, a borda se apaga: é o sinal de que dá para rolar. */
+.grid[data-more] { --fade: 72px; }
+
+@property --fade { syntax: "<length>"; inherits: false; initial-value: 0px; }
+
+/* O mesmo traço aceso dos aplicativos abertos diz qual página está na tela. */
+.tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+
+.tab {
+  position: relative;
+  flex: 1 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 56px;
+  height: 44px;
+  padding: 0 12px;
+  border-radius: 12px;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.tab:active { background: var(--cap); }
+.tab span { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab svg { flex: none; width: 16px; height: 16px; }
+.tab[data-page] svg { display: none; }
+.tab[aria-label] { flex-grow: 0; }
+.tab[aria-label] svg { width: 22px; height: 22px; }
+.tab[aria-current] { color: var(--text); }
+.tab[aria-current] svg { display: block; }
+
+.tab[aria-current]::after {
+  content: "";
+  position: absolute;
+  bottom: 4px;
+  width: 24px;
+  height: 3px;
+  border-radius: 2px;
+  background: #fff;
+  box-shadow: 0 0 10px rgb(255 255 255 / .8);
+}
+
+/* ---------- Edição ---------- */
+
+/* As teclas saem um pouco do encaixe, e o encaixe aparece em volta. */
+.deck[data-editing] .grid .cap { scale: .88; outline: 1px solid #3b414a; outline-offset: 7px; }
+
+/* Mudar de lugar não é ser ligada: só ao concluir as teclas acendem de novo, e aí todas já valem. */
+.deck[data-editing] .cap::before { animation: none; }
+
+.add { display: grid; place-items: center; padding: 0; color: var(--text); box-shadow: inset 0 0 0 1px var(--outline); }
+.add svg { width: 30%; }
+.add:active { background: var(--cap); }
+
+/* A tecla na mão flutua por cima de tudo; no lugar dela fica a vaga. */
+.ghost {
+  position: fixed;
+  z-index: 5;
+  width: var(--key);
+  height: var(--key);
+  pointer-events: none;
+  scale: 1.06;
+  filter: drop-shadow(0 14px 18px rgb(0 0 0 / .75));
+  transition: scale .12s, opacity .12s;
+  will-change: translate;
+}
+
+.ghost .cap { width: 100%; height: 100%; }
+.deck[data-deleting] .ghost { scale: .72; opacity: .7; }
+
+.deck[data-editing] .grid .cap[data-lifted] { background: none; box-shadow: none; outline: 2px dashed var(--outline); outline-offset: 5px; }
+.cap[data-lifted]::before, .cap[data-lifted] > * { visibility: hidden; }
+
+.bar.edit-bar { display: none; position: relative; }
+.deck[data-editing] .bar { display: none; }
+.deck[data-editing] .edit-bar { display: flex; }
+.edit-bar p { flex: 1; color: var(--muted); font-size: 14px; line-height: 1.3; }
+
+.button.done { display: flex; align-items: center; gap: 8px; padding: 11px 18px; }
+.done svg { width: 20px; height: 20px; }
+
+.trash {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border-radius: 14px;
+  background: #5c1712;
+  color: #ffe2df;
+  font-weight: 700;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .12s, background-color .12s;
+}
+
+.trash svg { flex: none; width: 22px; height: 22px; }
+.deck[data-dragging] .trash { opacity: 1; }
+.deck[data-dragging] .done { visibility: hidden; }
+.deck[data-deleting] .trash { background: #d3342a; color: #fff; }
 
 /* ---------- Barra ---------- */
 
@@ -262,7 +381,11 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 
 .toast {
   position: absolute;
-  inset: auto var(--edge) calc(64px + env(safe-area-inset-bottom));
+  z-index: 4;
+  inset: auto 0 6px;
+  display: flex;
+  align-items: center;
+  gap: 6px 18px;
   width: fit-content;
   max-width: 420px;
   margin-inline: auto;
@@ -273,12 +396,15 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
   text-align: center;
   opacity: 0;
   transform: translateY(8px);
+  /* Um aviso não impede de tocar nas teclas atrás dele. */
   pointer-events: none;
-  transition: opacity .15s, transform .15s;
+  visibility: hidden;
+  transition: opacity .15s, transform .15s, visibility .15s;
 }
 
-.toast[data-visible] { opacity: 1; transform: none; }
+.toast[data-visible] { opacity: 1; transform: none; visibility: visible; }
 .toast[data-kind="error"] { background: #5c1712; color: #ffe2df; }
+.toast button { margin: -8px -10px -8px 0; padding: 10px; border-radius: 8px; color: #9dbbff; font-weight: 700; pointer-events: auto; }
 
 /* ---------- PIN ---------- */
 
@@ -337,9 +463,9 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 .keypad .slot { visibility: hidden; }
 .pin[data-locked] .keypad { opacity: .35; pointer-events: none; }
 
-/* ---------- Ajustes ---------- */
+/* ---------- Folhas ---------- */
 
-.settings {
+.sheet {
   width: 100%;
   max-width: 560px;
   height: 100dvh;
@@ -347,7 +473,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
   margin: 0 auto;
   padding:
     max(8px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right))
-    max(20px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+    0 max(20px, env(safe-area-inset-left));
   border: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -355,10 +481,12 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
   color: var(--text);
 }
 
-.settings::backdrop { background: #000; }
+.sheet[open] { display: flex; flex-direction: column; }
+.sheet::after { content: ""; flex: none; height: max(20px, env(safe-area-inset-bottom)); }
+.sheet::backdrop { background: #000; }
 
 .header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; }
-.header h2 { font-size: 22px; line-height: 1.25; }
+.header h2 { font-size: 22px; line-height: 1.25; outline: 0; }
 .header .command { margin-right: -12px; }
 
 .row {
@@ -373,6 +501,29 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 .row span { color: var(--muted); font-size: 14px; }
 .row.danger strong { color: var(--red); }
 button.row:active strong { opacity: .6; }
+
+/* Uma escolha: o que é, o que está valendo e a seta de que abre outra tela. */
+.choice { grid-template-columns: 1fr auto; }
+.choice strong, .choice span { grid-column: 1; }
+.choice svg { grid-area: 1 / 2 / span 2; align-self: center; width: 20px; height: 20px; color: var(--muted); }
+
+/* Uma opção da lista, com a tecla que ela daria. */
+.offer { grid-template-columns: auto 1fr auto; align-items: center; min-height: 60px; padding: 9px 0; }
+.offer strong { overflow-wrap: anywhere; }
+.offer > svg { width: 22px; height: 22px; }
+
+.mini {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 9px;
+  background: var(--light);
+}
+
+.row .mini { color: var(--ink); }
+.mini svg { width: 22px; height: 22px; }
+.mini img { width: 28px; height: 28px; object-fit: contain; }
 
 .toggle { grid-template-columns: 1fr auto; cursor: pointer; }
 .toggle strong, .toggle span { grid-column: 1; }
@@ -404,6 +555,99 @@ button.row:active strong { opacity: .6; }
 .toggle input:checked { background: var(--blue); }
 .toggle input:checked::before { transform: translateX(20px); }
 
+.offer input[type="checkbox"] { width: 24px; height: 24px; margin: 0 4px; accent-color: var(--blue); }
+
+.group { padding-top: 14px; }
+.group h3 { padding: 8px 0 4px; color: var(--muted); font-size: 15px; }
+.hint { padding-top: 10px; color: var(--muted); font-size: 14px; }
+
+.field { display: grid; gap: 8px; min-width: 0; padding-top: 18px; }
+.field > span { font-weight: 700; }
+
+.field input[type="text"], .field select, .search {
+  width: 100%;
+  height: 48px;
+  padding: 0 12px;
+  border: 1px solid var(--outline);
+  border-radius: 10px;
+  background: var(--slot);
+  user-select: text;
+}
+
+.field select { padding: 0 8px; }
+.place { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 0 16px; }
+
+/* A tecla que está sendo montada, acesa no próprio encaixe. */
+.workbench { display: grid; grid-template-columns: auto 1fr; gap: 20px; align-items: center; }
+.workbench .field { padding-top: 0; }
+
+.preview {
+  --key: 104px;
+  padding: 7px;
+  border-radius: 24px;
+  background: var(--slot);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.preview .cap { width: var(--key); height: var(--key); }
+.preview .cap::before { animation: none; }
+
+.swatches { display: grid; grid-template-columns: repeat(6, minmax(0, 48px)); justify-content: space-between; gap: 12px 8px; padding: 4px 0; }
+
+.swatch {
+  position: relative;
+  aspect-ratio: 1;
+  border-radius: var(--radius);
+  background: var(--light);
+}
+
+.swatch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border-radius: inherit; appearance: none; cursor: pointer; }
+.swatch input[type="color"] { opacity: 0; }
+.swatch:has(input:checked) { box-shadow: 0 0 0 3px #000, 0 0 0 6px var(--text); }
+.swatch:has(input:focus-visible) { outline: 3px solid #9dbbff; outline-offset: 8px; }
+
+/* Antes de escolher uma cor livre, a amostra mostra todas. */
+.custom:not([data-chosen]) { background: conic-gradient(from 90deg, #e5383b, #f5b301, #1db954, #1c9cf0, #7048e8, #d6409f, #e5383b); }
+
+.search { position: sticky; z-index: 1; top: 0; flex: none; display: flex; align-items: center; gap: 10px; background: #0f1114; }
+.search svg { flex: none; width: 20px; height: 20px; color: var(--muted); }
+.search input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: none; user-select: text; }
+.search:focus-within { border-color: #9dbbff; }
+
+.cells { display: grid; grid-template-columns: repeat(auto-fill, minmax(50px, 1fr)); gap: 8px; }
+
+.cell {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  padding: 0;
+  border-radius: var(--radius);
+  background: #101215;
+}
+
+.cell svg { width: 26px; height: 26px; stroke-width: 1.8; }
+.cell img { width: 60%; aspect-ratio: 1; object-fit: contain; }
+.cell:active { background: #2a2e34; }
+.cell[aria-pressed="true"] { background: var(--light); color: var(--ink); }
+
+/* O que fazer com a folha fica sempre à mão, mesmo com o conteúdo rolando atrás. */
+.actions {
+  position: sticky;
+  z-index: 1;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: auto;
+  padding: 18px 0 max(14px, env(safe-area-inset-bottom));
+  background: linear-gradient(transparent, #000 14px);
+}
+
+.sheet:has(.actions)::after { display: none; }
+.error { flex: 1 0 100%; color: #ff8a82; }
+.error:empty { display: none; }
+
 .fine-print { display: inline-block; padding: 18px 0; color: var(--muted); font-size: 13px; }
 
 .guide { display: grid; gap: 18px; padding-top: 8px; }
@@ -416,13 +660,16 @@ button.row:active strong { opacity: .6; }
   display: inline-block;
   padding: 13px 22px;
   border-radius: 12px;
-  background: var(--blue);
+  background: #2962f0;
   color: #fff;
   font-weight: 700;
   text-decoration: none;
 }
 
+.button:active { filter: brightness(.85); }
+.button:disabled { background: var(--cap); color: var(--cap-legend); }
 .button.danger { justify-self: start; background: #c22a20; }
+.button.quiet { background: none; color: var(--red); }
 
 /* ---------- Celular deitado ---------- */
 
@@ -431,7 +678,11 @@ button.row:active strong { opacity: .6; }
   .bar { flex-direction: column; justify-content: flex-end; }
   .lamp { order: -1; margin: 8px 0 auto; }
 
-  /* Deitado, a altura é preciosa: o texto só aparece quando há algo a dizer. */
+  /* Deitado, a altura é preciosa: as abas vão para o lado, junto dos botões. */
+  .tabs { flex-direction: column; width: 104px; overflow: hidden auto; }
+  .tab { flex: 0 0 44px; gap: 5px; padding: 0 4px; }
+
+  /* O texto só aparece quando há algo a dizer. */
   .status {
     position: absolute;
     inset: auto 80px 20px;
@@ -443,6 +694,10 @@ button.row:active strong { opacity: .6; }
   }
 
   .deck[data-light="on"] .status { opacity: 0; pointer-events: none; }
+
+  .edit-bar { width: 48px; }
+  .edit-bar p, .edit-bar span { display: none; }
+  .button.done { padding: 14px; }
 
   .pin { --key: min((100dvh - 2 * var(--edge) - 3 * var(--gap)) / 4, 110px); flex-direction: row; }
   .pin-text { max-width: 340px; }

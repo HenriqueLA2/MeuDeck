@@ -8,15 +8,18 @@ const OLD_IMAGE_TIME = 1500;
 export class Key {
   #icon = h('span', { class: 'icon' });
   #name = h('span', { class: 'name' });
-  #onPress;
   #shape = null;
   #image = null;
 
-  constructor(button, onPress) {
-    this.button = button;
-    this.#onPress = onPress;
-    this.element = h('button', { class: 'key', type: 'button', onclick: () => this.#press() },
+  constructor(button, onTap) {
+    this.element = h('button', { class: 'key cap', type: 'button', onclick: () => onTap(this) },
       this.#icon, this.#name, h('span', { class: 'tally' }));
+    this.dress(button);
+  }
+
+  /** Troca a aparência cadastrada. */
+  dress(button) {
+    this.button = button;
     this.element.style.setProperty('--color', button.color);
     this.element.style.setProperty('--ink', readableInk(button.color));
     this.setLive();
@@ -33,8 +36,32 @@ export class Key {
     // Só existe em botões de aplicativo: diz se ele está aberto no PC.
     if (live.open == null) delete this.element.dataset.open;
     else this.element.dataset.open = live.open;
-    this.#setIcon(live.icon ?? this.button.icon, this.button.icon === 'app' ? live.iconImage : null);
+    this.#setIcon(live.icon ?? this.button.icon, live.iconImage);
     this.#setImage(live.image ?? null);
+  }
+
+  /** Na edição, a tecla mostra a aparência cadastrada, que é o que se está mudando. */
+  setEditing({ iconImage } = {}) {
+    this.setLive({ iconImage });
+    this.element.setAttribute('aria-label', `Editar ${this.button.name}`);
+  }
+
+  /** Mostra que a tecla foi tocada e, quando o PC responder, se deu certo. */
+  async run(action) {
+    vibrate(12);
+    const busy = setTimeout(() => this.element.setAttribute('aria-busy', 'true'), BUSY_AFTER);
+    const ok = await action();
+    clearTimeout(busy);
+    this.element.removeAttribute('aria-busy');
+    this.flash(ok ? 'ok' : 'error');
+    if (!ok) vibrateError();
+  }
+
+  /** @param result "ok" ou "error". */
+  flash(result) {
+    delete this.element.dataset.result;
+    void this.element.offsetWidth; // sem isto, a animação não recomeça em toques seguidos
+    this.element.dataset.result = result;
   }
 
   /** @param path Ícone do próprio aplicativo. Até ele chegar, ou se falhar, fica o desenho genérico. */
@@ -69,23 +96,10 @@ export class Key {
     this.element.toggleAttribute('data-image', Boolean(path));
     this.element.style.setProperty('--image', path ? `url("${path}")` : 'none');
   }
-
-  async #press() {
-    vibrate(12);
-    const busy = setTimeout(() => this.element.setAttribute('aria-busy', 'true'), BUSY_AFTER);
-    const ok = await this.#onPress(this.button);
-    clearTimeout(busy);
-    this.element.removeAttribute('aria-busy');
-
-    delete this.element.dataset.result;
-    void this.element.offsetWidth; // sem isto, a animação não recomeça em toques seguidos
-    this.element.dataset.result = ok ? 'ok' : 'error';
-    if (!ok) vibrateError();
-  }
 }
 
 /** Texto branco ou escuro: o que se ler melhor sobre a cor escolhida para a tecla. */
-function readableInk(color) {
+export function readableInk(color) {
   const channels = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i.exec(color);
   if (!channels) return '#ffffff';
   const [r, g, b] = channels.slice(1).map((hex) => {

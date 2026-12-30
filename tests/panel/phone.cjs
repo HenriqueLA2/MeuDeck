@@ -70,6 +70,67 @@ class Pc {
   }
 }
 
+/** Um dedo na tela. Os toques seguem o mesmo caminho dos de um celular, com rolagem e gestos. */
+class Finger {
+  #page;
+  #browser;
+  #at = [0, 0];
+
+  static async on(page) {
+    const finger = new Finger();
+    finger.#page = page;
+    finger.#browser = await page.context().newCDPSession(page);
+    return finger;
+  }
+
+  /** @param target Um seletor ou um ponto da tela. */
+  async press(target) {
+    this.#at = await this.#find(target);
+    await this.#send('touchStart');
+  }
+
+  async moveTo(target, { steps = 10, pause = 12 } = {}) {
+    const [from, to] = [this.#at, await this.#find(target)];
+    for (let i = 1; i <= steps; i++) {
+      this.#at = from.map((start, axis) => start + ((to[axis] - start) * i) / steps);
+      await this.#send('touchMove');
+      await this.#page.waitForTimeout(pause);
+    }
+  }
+
+  release() { return this.#send('touchEnd'); }
+
+  /** Segura uma tecla, durante a edição, até ela sair do lugar. */
+  async lift(target) {
+    await this.press(target);
+    await this.#page.waitForSelector('.deck[data-dragging]');
+  }
+
+  /** Leva uma tecla até outro lugar e solta. */
+  async drag(from, to) {
+    await this.lift(from);
+    await this.moveTo(to);
+    await this.release();
+  }
+
+  async swipe(from, to) {
+    await this.press(from);
+    await this.moveTo(to, { steps: 6 });
+    await this.release();
+  }
+
+  async #find(target) {
+    if (Array.isArray(target)) return target;
+    const { x, y, width, height } = await this.#page.locator(target).first().boundingBox();
+    return [x + width / 2, y + height / 2];
+  }
+
+  #send(type) {
+    const [x, y] = this.#at;
+    return this.#browser.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+  }
+}
+
 function findFreePort() {
   return new Promise((resolve, reject) => {
     const probe = net.createServer().on('error', reject).listen(0, '127.0.0.1', () => {
@@ -103,6 +164,14 @@ async function pair(page, pc) {
   await lights(page, 'on');
 }
 
+/** Espera a página do painel chegar e parar. */
+const arrive = (page, name) => page.waitForFunction((wanted) => {
+  const grid = document.querySelector(`.grid[aria-label="${wanted}"]`);
+  const strip = document.querySelector('.strip');
+  return grid && Math.abs(grid.getBoundingClientRect().left - strip.getBoundingClientRect().left) < 2
+    && document.querySelector('.tab[aria-current]').textContent === wanted;
+}, name);
+
 const lights = (page, state, timeout = 5000) => page.waitForSelector(`.deck[data-light="${state}"]`, { timeout });
 
 /** Navegador que confia no certificado do PC, como um celular com ele instalado. */
@@ -130,4 +199,4 @@ async function until(check, what, limit = 10000) {
   }
 }
 
-module.exports = { TEST_KEY, Pc, launch, launchTrusting, lights, openPhone, pair, typePin, until };
+module.exports = { Finger, TEST_KEY, Pc, arrive, launch, launchTrusting, lights, openPhone, pair, typePin, until };

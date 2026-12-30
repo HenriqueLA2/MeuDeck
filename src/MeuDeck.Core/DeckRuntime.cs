@@ -2,6 +2,7 @@ using MeuDeck.Core.Actions;
 using MeuDeck.Core.Apps;
 using MeuDeck.Core.Certificates;
 using MeuDeck.Core.Config;
+using MeuDeck.Core.Editing;
 using MeuDeck.Core.Images;
 using MeuDeck.Core.Logging;
 using MeuDeck.Core.Network;
@@ -78,21 +79,23 @@ public sealed class DeckRuntime : IAsyncDisposable
         ObsConfiguration = new ObsConfiguration(security, options.ReadObsSettings);
         Obs = new ObsStudio(ObsConfiguration.Read, options.ObsRetryDelay, _loggers.CreateLogger<ObsStudio>());
         ObsConfiguration.Changed += Obs.Reconnect;
-        SceneButtons.Follow(Obs, Config, _loggers.CreateLogger(nameof(SceneButtons)));
+        _ = new SceneButtons(Obs, Config, _loggers.CreateLogger<SceneButtons>());
         Apps = new AllowedApps(folder, _loggers.CreateLogger<AllowedApps>());
         var desktop = options.CreateDesktopApps(_loggers);
         _openApps = new OpenApps(
             Apps, desktop, () => Hub!.Phones.Count > 0, options.OpenAppsInterval, _loggers.CreateLogger<OpenApps>());
         IReadOnlyList<IActionHandler> handlers =
         [
-            new TestActionHandler(options.Notifier),
+            // Também é a ordem em que o celular vê as ações ao montar uma tecla.
             new SpotifyActionHandler(Spotify),
             new ObsSceneActionHandler(Obs, _loggers.CreateLogger<ObsSceneActionHandler>()),
             new AppActionHandler(Apps, desktop, _openApps),
+            new TestActionHandler(options.Notifier),
         ];
         Actions = new ActionDispatcher(Config, handlers, _loggers.CreateLogger<ActionDispatcher>());
         Live = new LiveState(Config, handlers, Spotify);
-        Hub = new DeckHub(MachineName, Config, Live, Devices, Actions, options.Time, _loggers.CreateLogger<DeckHub>());
+        Editor = new DeckEditor(Config, new ActionCatalog(handlers), _loggers.CreateLogger<DeckEditor>());
+        Hub = new DeckHub(MachineName, Config, Live, Devices, Actions, Editor, options.Time, _loggers.CreateLogger<DeckHub>());
 
         var hosts = new HostPolicy(Lan);
         var endpoints = new PanelEndpoints(MachineName, new PanelFiles(), hosts, Pairing, Devices, Certificates, FindImage, Hub);
@@ -143,6 +146,9 @@ public sealed class DeckRuntime : IAsyncDisposable
     public ActionDispatcher Actions { get; }
 
     public LiveState Live { get; }
+
+    /// <summary>Muda as páginas e os botões a pedido do celular.</summary>
+    public DeckEditor Editor { get; }
 
     public DeckHub Hub { get; }
 
