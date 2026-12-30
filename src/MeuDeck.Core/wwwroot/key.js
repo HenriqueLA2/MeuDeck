@@ -1,7 +1,8 @@
-import { h, vibrate, vibrateError } from './dom.js';
+import { h, loadImage, vibrate, vibrateError } from './dom.js';
 import { icon } from './icons.js';
 
 const BUSY_AFTER = 250;
+const OLD_IMAGE_TIME = 1500;
 
 /** Uma tecla do painel: a aparência cadastrada e, por cima dela, o que o PC informa ao vivo. */
 export class Key {
@@ -45,24 +46,28 @@ export class Key {
       this.#icon.replaceChildren(icon(shape));
       return;
     }
-    const picture = h('img', { src: path, alt: '' });
-    const loaded = await picture.decode().then(() => true, () => false);
-    if (loaded && this.#shape === wanted) this.#icon.replaceChildren(picture);
+    const picture = await loadImage(path, () => this.#shape === wanted);
+    if (picture) this.#icon.replaceChildren(picture);
+    else if (this.#shape === wanted) this.#shape = null; // tenta outra vez na próxima novidade do PC
   }
 
   /** Só troca depois de a imagem nova chegar, para a tecla não piscar entre duas músicas. */
   async #setImage(path) {
     if (path === this.#image) return;
     this.#image = path;
-    let loaded = false;
-    if (path) {
-      const image = new Image();
-      image.src = path;
-      loaded = await image.decode().then(() => true, () => false);
-      if (this.#image !== path) return;
-    }
-    this.element.toggleAttribute('data-image', loaded);
-    this.element.style.setProperty('--image', loaded ? `url("${path}")` : 'none');
+    const isWanted = () => this.#image === path;
+    // Se ela demorar, melhor ficar sem capa do que com a da música anterior.
+    const late = setTimeout(() => isWanted() && this.#showImage(null), OLD_IMAGE_TIME);
+    const image = path && await loadImage(path, isWanted);
+    clearTimeout(late);
+    if (!isWanted()) return;
+    this.#showImage(image ? path : null);
+    if (!image) this.#image = null;
+  }
+
+  #showImage(path) {
+    this.element.toggleAttribute('data-image', Boolean(path));
+    this.element.style.setProperty('--image', path ? `url("${path}")` : 'none');
   }
 
   async #press() {

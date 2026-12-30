@@ -10,6 +10,22 @@ export function h(tag, props = {}, ...children) {
   return element;
 }
 
+const IMAGE_RETRIES = [0, 800, 3000, 10000, 30000];
+
+/**
+ * Carrega uma imagem do PC, insistindo: o Wi-Fi pode falhar bem na hora.
+ * @param isWanted Diz se ela ainda interessa; a música pode ter mudado no meio do caminho.
+ */
+export async function loadImage(path, isWanted) {
+  for (const delay of IMAGE_RETRIES) {
+    if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+    if (!isWanted()) return null;
+    const image = h('img', { src: path, alt: '' });
+    if (await image.decode().then(() => true, () => false)) return isWanted() ? image : null;
+  }
+  return null;
+}
+
 /** Preferências deste aparelho. O navegador pode estar com o armazenamento bloqueado. */
 export const storage = {
   get(key, fallback = null) {

@@ -15,19 +15,24 @@ internal sealed class SpotifyArtwork
     private PanelImage? _original;
     private PanelImage? _cropped;
 
-    public async Task<PanelImage?> ReadAsync(IRandomAccessStreamReference? thumbnail)
+    /// <summary>Nulo se a imagem vier vazia ou pela metade. Nunca a da música anterior.</summary>
+    public async Task<PanelImage?> ReadAsync(IRandomAccessStreamReference thumbnail)
     {
-        if (thumbnail is null) return null;
+        try
+        {
+            using var stream = await thumbnail.OpenReadAsync();
+            if (stream.Size is 0 or > MaxBytes) return null;
+            var content = new byte[stream.Size];
+            await stream.AsStreamForRead().ReadExactlyAsync(content);
 
-        using var stream = await thumbnail.OpenReadAsync();
-        if (stream.Size is 0 or > MaxBytes) return null;
-        var content = new byte[stream.Size];
-        await stream.AsStreamForRead().ReadExactlyAsync(content);
-
-        var original = PanelImage.TryCreate(content);
-        if (original is null || original.Equals(_original)) return _cropped;
-        (_original, _cropped) = (original, Crop(original));
-        return _cropped;
+            if (PanelImage.TryCreate(content) is not { } original) return null;
+            if (!original.Equals(_original)) (_original, _cropped) = (original, Crop(original));
+            return _cropped;
+        }
+        catch (Exception ex) when (WinApi.IsFailure(ex) || ex is IOException or ArgumentException or ExternalException)
+        {
+            return null;
+        }
     }
 
     private static PanelImage Crop(PanelImage original)

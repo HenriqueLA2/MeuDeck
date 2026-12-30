@@ -39,6 +39,10 @@ internal sealed class PlayerForm : Form
         _media.IsEnabled = true;
         await ShowSongAsync();
         _media.PlaybackStatus = MediaPlaybackStatus.Playing;
+        // O Windows às vezes perde a primeira capa e fica só com o título: aconteceu em 7 de 80 aberturas.
+        // Um novo anúncio sempre a recuperou; sem ele, o teste passaria ou falharia por sorte.
+        await Task.Delay(1000);
+        await ShowSongAsync();
     }
 
     private async void OnCommand(SystemMediaTransportControlsButton command)

@@ -213,6 +213,17 @@ describe('painel no celular', { concurrency: false }, () => {
     await page.waitForFunction(() => document.querySelector('.toast').textContent === 'O OBS está fechado no PC.');
   });
 
+  it('busca de novo a capa e os ícones quando o Wi-Fi falha na hora', async () => {
+    let failures = 0;
+    await page.route('**/api/images/*', (route) => (failures++ < 3 ? route.abort() : route.continue()));
+    await pair(page, pc);
+    await pc.command('apps-choose', 'apps');
+    await pc.command('spotify-open', 'spotify');
+    await page.waitForFunction(() => document.querySelectorAll('.icon img').length === 2);
+    await page.waitForSelector('.key[data-image]');
+    assert.ok(failures > 3);
+  });
+
   it('abre aplicativos da lista do PC, com o ícone deles, e mostra quais estão abertos', async () => {
     const key = (name, state = '') => `.key[aria-label="${name}"]${state}`;
     await pair(page, pc);

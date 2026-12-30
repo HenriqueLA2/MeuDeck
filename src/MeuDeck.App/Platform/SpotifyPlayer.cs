@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using MeuDeck.Core.Config;
 using MeuDeck.Core.Spotify;
 using Microsoft.Extensions.Logging;
@@ -16,6 +17,10 @@ internal sealed class SpotifyPlayer : ISpotifyPlayer, IDisposable
     private static readonly TimeSpan SettleTime = TimeSpan.FromMilliseconds(120);
     private static readonly TimeSpan RetryTime = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan ReadTimeout = TimeSpan.FromSeconds(3);
+
+    /// <summary>O player acabou de abrir e ainda não contou ao Windows o que está tocando.</summary>
+    private const int NotReady = unchecked((int)0x80070015);
+    private static readonly TimeSpan NotReadyTime = TimeSpan.FromMilliseconds(300);
 
     private readonly ILogger _logger;
     private readonly SpotifyArtwork _artwork = new();
@@ -80,6 +85,10 @@ internal sealed class SpotifyPlayer : ISpotifyPlayer, IDisposable
             await ReadAsync();
             _lastProblem = null;
         }
+        catch (COMException ex) when (ex.HResult == NotReady)
+        {
+            ReadAfter(NotReadyTime);
+        }
         catch (Exception ex)
         {
             // Topo de um temporizador: uma exceção aqui derrubaria o app. O serviço de mídia pode
@@ -119,7 +128,7 @@ internal sealed class SpotifyPlayer : ISpotifyPlayer, IDisposable
     {
         var controls = session.GetPlaybackInfo().Controls;
         var media = await session.TryGetMediaPropertiesAsync().AsTask().WaitAsync(ReadTimeout);
-        var cover = await _artwork.ReadAsync(media?.Thumbnail).WaitAsync(ReadTimeout);
+        var cover = media?.Thumbnail is { } thumbnail ? await _artwork.ReadAsync(thumbnail).WaitAsync(ReadTimeout) : null;
         return new SpotifyState(
             IsOpen: true, IsPlaying(session), controls.IsNextEnabled, controls.IsPreviousEnabled,
             media?.Title ?? "", media?.Artist ?? "", cover);
