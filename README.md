@@ -3,8 +3,8 @@
 Transforma um celular Android em um painel de botões que controla um PC com Windows 11 pela rede
 local. No PC, um único `.exe` na bandeja do sistema; no celular, só o navegador.
 
-> Em desenvolvimento. A conexão, o Spotify e o OBS estão prontos. Os aplicativos e a edição dos botões
-> pelo celular vêm nas próximas etapas.
+> Em desenvolvimento. A conexão, o Spotify, o OBS e os aplicativos estão prontos. A edição dos botões pelo
+> celular vem na próxima etapa.
 
 ## Como usar
 
@@ -33,6 +33,15 @@ A senha não precisa ser digitada: o MeuDeck lê a configuração do próprio OB
 o OBS estiver em modo portátil, que guarda a configuração em outra pasta, informe a porta e a senha em
 **Configurar OBS**, no menu do ícone na bandeja.
 
+## Aplicativos
+
+Na janela do MeuDeck, clique em **Escolher aplicativos** e marque os que o celular pode abrir. Cada um vira
+uma tecla no painel, com o próprio ícone.
+
+Tocar abre o aplicativo ou, se ele já estiver aberto, traz a janela dele para a frente. Enquanto está
+aberto, a tecla fica acesa e com um traço embaixo, como na barra de tarefas. Para um programa que não está
+no Menu Iniciar, use **Adicionar outro programa**.
+
 ## Se algo não funcionar
 
 | O que acontece | O que fazer |
@@ -40,6 +49,7 @@ o OBS estiver em modo portátil, que guarda a configuração em outra pasta, inf
 | As teclas do Spotify ficam apagadas | Abra o app do Spotify e toque uma música: antes disso o Windows não o enxerga. Se continuar, ative nas configurações dele a sobreposição das teclas de mídia. |
 | As cenas do OBS não aparecem | Veja a parte **OBS Studio** na janela do MeuDeck: ela diz o que falta. |
 | Uma cena do OBS fica apagada | O OBS está fechado, ou a cena é de outra coleção de cenas. |
+| Um aplicativo abre atrás das outras janelas | Acontece se você clicar em outra janela enquanto ele carrega. Toque de novo na tecla. |
 | O firewall é pedido de novo | A liberação vale para o arquivo naquela pasta. Se o `.exe` mudou de lugar ou de nome, libere outra vez. |
 | O celular não conecta em outro Wi-Fi | Cada rede precisa ser permitida. Com o PC nela, abra a janela do MeuDeck e clique em **Permitir nesta rede**. |
 | O celular não abre o endereço | Confira se ele está no mesmo Wi-Fi, e não em uma rede de convidados ou nos dados móveis. |
@@ -56,6 +66,8 @@ o OBS estiver em modo portátil, que guarda a configuração em outra pasta, inf
   celular troca o PIN por uma chave própria, que pode ser removida na janela do PC.
 - **Só ações cadastradas.** O celular envia o identificador de um botão. O que ele executa está no PC,
   e não existe um tipo de ação para comandos livres.
+- **Só aplicativos da sua lista.** A lista é feita no PC e fica em um arquivo separado dos botões. O celular
+  não consegue mudá-la nem saber onde os programas estão.
 - **OBS só pelo PC.** Quem fala com o OBS é o MeuDeck, dentro do próprio PC. O celular não recebe a senha
   dele.
 - **Certificado restrito.** A autoridade criada pelo MeuDeck só vale para endereços de rede local.
@@ -78,7 +90,7 @@ cd tests/panel && npm ci && npm test               # painel em um celular simula
 | Pasta | Conteúdo |
 | --- | --- |
 | `src/MeuDeck.Core` | Servidor HTTPS, segurança, configuração e o painel em `wwwroot`. Roda em qualquer sistema. |
-| `src/MeuDeck.App` | O que só existe no Windows: bandeja, janela, firewall e criptografia da conta. |
+| `src/MeuDeck.App` | O que só existe no Windows: bandeja, janelas, firewall, abertura de aplicativos e criptografia da conta. |
 | `tests` | Testes automáticos. O `windows/smoke.ps1` testa o `.exe` em um Windows de verdade, com um OBS de verdade e um player de mentira no lugar do Spotify. |
 
 O painel usa a fonte [B612](https://b612-font.com) (licença OFL) e ícones [Lucide](https://lucide.dev)

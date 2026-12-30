@@ -13,8 +13,12 @@ internal sealed class ObsForm : Form
     private readonly NumericUpDown _port = new() { AccessibleName = "Porta", Minimum = 1, Maximum = ushort.MaxValue, Width = 90 };
     private readonly TextBox _password = new() { AccessibleName = "Senha", UseSystemPasswordChar = true, Width = 220 };
 
-    private ObsForm(ObsSettings.Ready? manual, Icon icon)
+    private readonly ObsConfiguration _configuration;
+
+    private ObsForm(ObsConfiguration configuration, Icon icon)
     {
+        _configuration = configuration;
+        var manual = configuration.Manual;
         AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
         AutoSize = true;
@@ -43,6 +47,7 @@ internal sealed class ObsForm : Form
         fields.SetColumnSpan(fields.GetControlFromPosition(0, 2)!, 2);
 
         var save = new Button { AutoSize = true, DialogResult = DialogResult.OK, Padding = new Padding(10, 3, 10, 3), Text = "Salvar" };
+        save.Click += (_, _) => Save();
         var cancel = new Button { AutoSize = true, DialogResult = DialogResult.Cancel, Padding = new Padding(10, 3, 10, 3), Text = "Cancelar" };
         var buttons = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 14, 0, 0) };
         buttons.Controls.AddRange([save, cancel]);
@@ -56,20 +61,10 @@ internal sealed class ObsForm : Form
         Controls.Add(layout);
     }
 
-    public static void Edit(ObsConfiguration configuration, Icon icon)
-    {
-        // O menu da bandeja continua funcionando com esta janela aberta.
-        if (Application.OpenForms.OfType<ObsForm>().FirstOrDefault() is { } open)
-        {
-            open.Activate();
-            return;
-        }
-        using var form = new ObsForm(configuration.Manual, icon);
-        if (form.ShowDialog() != DialogResult.OK) return;
-        configuration.SetManual(form._manual.Checked
-            ? new ObsSettings.Ready((int)form._port.Value, form._password.Text.Length > 0 ? form._password.Text : null)
-            : null);
-    }
+    public static void Open(ObsConfiguration configuration, Icon icon) => SingleDialog.Show(() => new ObsForm(configuration, icon));
+
+    private void Save() => _configuration.SetManual(
+        _manual.Checked ? new ObsSettings.Ready((int)_port.Value, _password.Text.Length > 0 ? _password.Text : null) : null);
 
     private static Label CreateText(string text) => new()
     {

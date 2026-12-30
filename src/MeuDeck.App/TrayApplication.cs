@@ -3,6 +3,7 @@ using MeuDeck.App.Platform;
 using MeuDeck.Core;
 using MeuDeck.Core.Actions;
 using MeuDeck.Core.Obs;
+using Microsoft.Extensions.Logging;
 
 namespace MeuDeck.App;
 
@@ -15,6 +16,7 @@ internal sealed class TrayApplication : ApplicationContext, IDesktopNotifier
     private readonly NotifyIcon _tray;
     private readonly ToolStripMenuItem _phonesInfo = new() { Enabled = false };
     private readonly DeckController _controller;
+    private readonly DesktopApps _desktop;
     private readonly ConnectForm _form;
     private bool _explainedTray;
     private bool _disposed;
@@ -22,6 +24,7 @@ internal sealed class TrayApplication : ApplicationContext, IDesktopNotifier
     public TrayApplication(SingleInstance instance, string dataFolder)
     {
         using (var stream = typeof(TrayApplication).Assembly.GetManifestResourceStream("MeuDeck.ico")!) _icon = new Icon(stream);
+        DesktopApps desktop = null!;
         _controller = new DeckController(new DeckRuntime(new DeckRuntimeOptions
         {
             DataFolder = dataFolder,
@@ -29,10 +32,12 @@ internal sealed class TrayApplication : ApplicationContext, IDesktopNotifier
             DiscoverAddresses = WindowsNetworks.GetAddresses,
             Notifier = this,
             CreateSpotifyPlayer = loggers => new SpotifyPlayer(loggers),
+            CreateDesktopApps = loggers => desktop = new DesktopApps(loggers.CreateLogger<DesktopApps>()),
             ReadObsSettings = () => ObsSettings.Read(
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "obs-studio")),
         }));
-        _form = new ConnectForm(_controller, _icon);
+        _desktop = desktop;
+        _form = new ConnectForm(_controller, _desktop, _icon);
         _ = _form.Handle; // cria a janela agora, para os avisos de outras threads terem a quem se dirigir
 
         _tray = new NotifyIcon
@@ -49,7 +54,7 @@ internal sealed class TrayApplication : ApplicationContext, IDesktopNotifier
         _form.VisibleChanged += (_, _) => ExplainTray();
 
         _controller.Changed += () => OnUiThread(RefreshAll);
-        _controller.Runtime.Actions.Pressed += (button, device) => OnUiThread(() => _form.ShowLastPress(button, device));
+        _controller.Runtime.Actions.Pressed += (button, _) => OnUiThread(() => _form.ShowLastPress(button));
         instance.OnShowRequested(() => OnUiThread(ShowForm));
         instance.OnCloseRequested(() => OnUiThread(ExitThread));
 
@@ -87,7 +92,8 @@ internal sealed class TrayApplication : ApplicationContext, IDesktopNotifier
                 open,
                 _phonesInfo,
                 new ToolStripSeparator(),
-                new ToolStripMenuItem("Configurar OBS", null, (_, _) => ObsForm.Edit(_controller.Runtime.ObsConfiguration, _icon)),
+                new ToolStripMenuItem("Escolher aplicativos", null, (_, _) => AppsForm.Open(_controller.Runtime.Apps, _desktop, _icon)),
+                new ToolStripMenuItem("Configurar OBS", null, (_, _) => ObsForm.Open(_controller.Runtime.ObsConfiguration, _icon)),
                 new ToolStripMenuItem("Copiar diagnóstico", null, (_, _) => CopyDiagnostics()),
                 new ToolStripMenuItem("Salvar certificado para o celular", null, (_, _) => SaveCertificate()),
                 new ToolStripMenuItem("Abrir pasta de dados", null, (_, _) => OpenDataFolder()),

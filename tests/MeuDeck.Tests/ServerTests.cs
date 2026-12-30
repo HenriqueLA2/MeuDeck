@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
+using MeuDeck.Core.Apps;
 using MeuDeck.Core.Server;
 
 namespace MeuDeck.Tests;
@@ -238,7 +239,7 @@ public sealed class ServerTests : IAsyncLifetime
     public async Task Capa_exige_a_chave_e_sai_do_endereco_informado()
     {
         _test.Spotify.Play("Música", cover: FakeSpotify.Cover(1));
-        var path = $"/api/spotify/cover/{FakeSpotify.Cover(1).Id}";
+        var path = FakeSpotify.Cover(1).Path;
         using var stranger = _test.CreateBrowser();
         Assert.Equal(HttpStatusCode.Unauthorized, (await stranger.GetAsync(path)).StatusCode);
 
@@ -250,6 +251,33 @@ public sealed class ServerTests : IAsyncLifetime
 
         _test.Spotify.Play("Outra", cover: FakeSpotify.Cover(2));
         Assert.Equal(HttpStatusCode.NotFound, (await phone.GetAsync(path)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Celular_ve_o_aplicativo_mas_nao_onde_ele_esta()
+    {
+        _test.Runtime.Apps.Choose([new AppChoice("Navegador", @"C:\Programas\navegador.exe", FakeSpotify.Cover(3))]);
+        await PairAsync();
+        using var socket = CreateSocket(_test.Origin);
+        await ConnectAsync(socket);
+        var layout = await ReceiveAsync(socket, "layout");
+        var live = await ReceiveAsync(socket, "live");
+        Assert.Contains("Navegador", layout.GetRawText());
+        Assert.DoesNotContain("navegador.exe", layout.GetRawText() + live.GetRawText());
+        Assert.DoesNotContain(_test.Runtime.Apps.All[0].Id, layout.GetRawText() + live.GetRawText());
+
+        var button = _test.Runtime.Config.Current.Pages[0].Buttons.Single(button => button.Name == "Navegador").Id;
+        var icon = live.GetProperty("buttons").GetProperty(button).GetProperty("iconImage").GetString();
+        using var stranger = _test.CreateBrowser();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await stranger.GetAsync(icon)).StatusCode);
+        using var phone = _test.CreateBrowser(_cookies);
+        Assert.Equal(FakeSpotify.Cover(3).Content, await phone.GetByteArrayAsync(icon));
+
+        // O pedido leva só o botão: o que vier a mais é ignorado.
+        await SendAsync(socket, new { type = "press", seq = 1, button, app = "cmd.exe", target = "cmd.exe" });
+        Assert.True((await ReceiveAsync(socket, "result")).GetProperty("ok").GetBoolean());
+        Assert.Equal([@"C:\Programas\navegador.exe"], _test.Desktop.Opened);
+        Assert.True(_test.Runtime.Live.Buttons[button].Open);
     }
 
     private async Task PairAsync()

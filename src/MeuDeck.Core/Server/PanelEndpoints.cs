@@ -1,7 +1,7 @@
 using System.Net;
 using MeuDeck.Core.Certificates;
+using MeuDeck.Core.Images;
 using MeuDeck.Core.Security;
-using MeuDeck.Core.Spotify;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 
@@ -10,7 +10,7 @@ namespace MeuDeck.Core.Server;
 /// <summary>Rotas usadas pelo painel do celular.</summary>
 internal sealed class PanelEndpoints(
     string machineName, PanelFiles files, HostPolicy hosts, PairingService pairing, DeviceRegistry devices,
-    CertificateManager certificates, ISpotifyPlayer spotify, DeckHub hub)
+    CertificateManager certificates, Func<string, PanelImage?> findImage, DeckHub hub)
 {
     /// <summary>O prefixo __Host- faz o navegador exigir HTTPS e prender o cookie a este endereço.</summary>
     public const string CookieName = "__Host-meudeck";
@@ -26,7 +26,7 @@ internal sealed class PanelEndpoints(
         app.MapGet("/api/session", GetSession);
         app.MapPost("/api/pair", Pair);
         app.MapPost("/api/unpair", Unpair);
-        app.MapGet("/api/spotify/cover/{id}", GetCover);
+        app.MapGet("/api/images/{id}", GetImage);
         app.MapGet("/certificate", DownloadCertificate);
         app.Map("/ws", OpenSocketAsync);
         // O padrão explícito inclui caminhos com extensão, como /app.js.
@@ -102,16 +102,16 @@ internal sealed class PanelEndpoints(
     }
 
     /// <summary>
-    /// O endereço muda junto com a capa, então o celular pode guardar cada uma. Exige a chave: o que
-    /// a pessoa ouve não é da conta de outros aparelhos da rede.
+    /// Capas de música e ícones de aplicativos. O endereço muda junto com a imagem, então o celular pode
+    /// guardar cada uma. Exige a chave: o que a pessoa ouve ou usa não é da conta de outros aparelhos.
     /// </summary>
-    private IResult GetCover(HttpContext context, string id)
+    private IResult GetImage(HttpContext context, string id)
     {
         if (Authenticate(context) is null) return Results.Unauthorized();
-        if (spotify.State.Cover is not { } cover || cover.Id != id) return Results.NotFound();
+        if (findImage(id) is not { } image) return Results.NotFound();
 
         context.Response.Headers.CacheControl = "private, max-age=604800, immutable";
-        return Results.Bytes(cover.Content, cover.ContentType);
+        return Results.Bytes(image.Content, image.ContentType);
     }
 
     /// <summary>

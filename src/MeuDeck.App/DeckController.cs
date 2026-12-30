@@ -42,6 +42,7 @@ internal sealed class DeckController : IAsyncDisposable
         runtime.Devices.Changed += () => Changed?.Invoke();
         runtime.Hub.PhonesChanged += () => Changed?.Invoke();
         runtime.Obs.StateChanged += () => Changed?.Invoke();
+        runtime.Apps.Changed += _ => Changed?.Invoke();
         // Depois de receber um IP, o Windows ainda leva alguns segundos para reconhecer a rede. Sem este
         // aviso, resta a releitura que a janela faz enquanto espera.
         if (!WinApi.Try(() => NetworkInformation.NetworkStatusChanged += OnNetworkStatusChanged))

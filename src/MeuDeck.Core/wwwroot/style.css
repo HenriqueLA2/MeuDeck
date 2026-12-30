@@ -118,6 +118,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 
 .icon { display: grid; place-items: center; width: 40%; }
 .icon svg { width: 100%; aspect-ratio: 1; stroke-width: 1.8; }
+/* O toque longo pertence à tecla: sem isto, o Android ofereceria baixar a imagem. */
+.icon img { width: 126%; aspect-ratio: 1; object-fit: contain; pointer-events: none; }
 
 .name {
   display: -webkit-box;
@@ -177,6 +179,23 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
   border-radius: 50%;
   background: var(--on-air);
   box-shadow: 0 0 0 2px rgb(0 0 0 / .35), 0 0 10px var(--on-air);
+}
+
+/* Aplicativos: fechados ficam à meia-luz; abertos acendem e ganham um traço, como na barra de tarefas. */
+.deck[data-light="on"] .key[data-open="false"] { color: rgb(255 255 255 / .82); box-shadow: inset 0 1px 0 rgb(255 255 255 / .08); }
+.deck[data-light="on"] .key[data-open="false"]::before { filter: brightness(.5); }
+
+.deck[data-light="on"] .key[data-open="true"] .tally {
+  display: block;
+  position: absolute;
+  bottom: 3%;
+  left: 50%;
+  width: 20%;
+  height: 3px;
+  border-radius: 2px;
+  background: #fff;
+  box-shadow: 0 0 10px rgb(255 255 255 / .8);
+  translate: -50%;
 }
 
 /* Em repouso: conectada, mas sem o que controlar agora. */

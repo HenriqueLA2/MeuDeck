@@ -1,6 +1,8 @@
 using MeuDeck.Core.Actions;
+using MeuDeck.Core.Apps;
 using MeuDeck.Core.Certificates;
 using MeuDeck.Core.Config;
+using MeuDeck.Core.Images;
 using MeuDeck.Core.Logging;
 using MeuDeck.Core.Network;
 using MeuDeck.Core.Obs;
@@ -28,6 +30,11 @@ public sealed record DeckRuntimeOptions
     /// <summary>De quanto em quanto tempo procurar o OBS enquanto ele não responde.</summary>
     public TimeSpan ObsRetryDelay { get; init; } = TimeSpan.FromSeconds(3);
 
+    public required Func<ILoggerFactory, IDesktopApps> CreateDesktopApps { get; init; }
+
+    /// <summary>De quanto em quanto tempo ver quais aplicativos estão abertos.</summary>
+    public TimeSpan OpenAppsInterval { get; init; } = TimeSpan.FromSeconds(2);
+
     /// <summary>Endereços do PC e as redes em que eles estão; ver <see cref="LanDiscovery"/>.</summary>
     public required Func<IReadOnlyList<LanAddress>> DiscoverAddresses { get; init; }
 
@@ -43,6 +50,7 @@ public sealed class DeckRuntime : IAsyncDisposable
 {
     private readonly FileLoggerProvider _log;
     private readonly ILoggerFactory _loggers;
+    private readonly OpenApps _openApps;
 
     public DeckRuntime(DeckRuntimeOptions options)
     {
@@ -71,18 +79,23 @@ public sealed class DeckRuntime : IAsyncDisposable
         Obs = new ObsStudio(ObsConfiguration.Read, options.ObsRetryDelay, _loggers.CreateLogger<ObsStudio>());
         ObsConfiguration.Changed += Obs.Reconnect;
         SceneButtons.Follow(Obs, Config, _loggers.CreateLogger(nameof(SceneButtons)));
+        Apps = new AllowedApps(folder, _loggers.CreateLogger<AllowedApps>());
+        var desktop = options.CreateDesktopApps(_loggers);
+        _openApps = new OpenApps(
+            Apps, desktop, () => Hub!.Phones.Count > 0, options.OpenAppsInterval, _loggers.CreateLogger<OpenApps>());
         IReadOnlyList<IActionHandler> handlers =
         [
             new TestActionHandler(options.Notifier),
             new SpotifyActionHandler(Spotify),
             new ObsSceneActionHandler(Obs, _loggers.CreateLogger<ObsSceneActionHandler>()),
+            new AppActionHandler(Apps, desktop, _openApps),
         ];
         Actions = new ActionDispatcher(Config, handlers, _loggers.CreateLogger<ActionDispatcher>());
         Live = new LiveState(Config, handlers, Spotify);
         Hub = new DeckHub(MachineName, Config, Live, Devices, Actions, options.Time, _loggers.CreateLogger<DeckHub>());
 
         var hosts = new HostPolicy(Lan);
-        var endpoints = new PanelEndpoints(MachineName, new PanelFiles(), hosts, Pairing, Devices, Certificates, Spotify, Hub);
+        var endpoints = new PanelEndpoints(MachineName, new PanelFiles(), hosts, Pairing, Devices, Certificates, FindImage, Hub);
         Server = new DeckServer(
             security, Lan, Certificates, Hub, endpoints,
             new ConnectionGate(Lan, hosts, _loggers.CreateLogger<ConnectionGate>()), _loggers);
@@ -91,7 +104,15 @@ public sealed class DeckRuntime : IAsyncDisposable
         Config.Changed += _ => Hub.BroadcastLayout();
         Live.Changed += Hub.BroadcastLiveState;
         Devices.Revoked += Hub.Disconnect;
-        Obs.Start(); // só depois de todos os interessados estarem ouvindo
+        Apps.Changed += change =>
+        {
+            Config.Update(config => AppButtons.Apply(config, change));
+            Task.Run(_openApps.Refresh);
+        };
+        Hub.PhonesChanged += () => Task.Run(_openApps.Refresh); // quem acabou de conectar já vê a situação atual
+        // Só depois de todos os interessados estarem ouvindo.
+        Obs.Start();
+        _openApps.Start();
     }
 
     public string DataFolder { get; }
@@ -112,6 +133,9 @@ public sealed class DeckRuntime : IAsyncDisposable
 
     public ISpotifyPlayer Spotify { get; }
 
+    /// <summary>Aplicativos que o celular pode abrir.</summary>
+    public AllowedApps Apps { get; }
+
     public ObsConfiguration ObsConfiguration { get; }
 
     public ObsStudio Obs { get; }
@@ -131,10 +155,14 @@ public sealed class DeckRuntime : IAsyncDisposable
     /// <summary>Endereço que o celular deve abrir para um dos IPs do PC.</summary>
     public string UrlFor(LanAddress address) => $"https://{address.Address}:{Server.Port}";
 
+    private PanelImage? FindImage(string id) =>
+        Spotify.State.Cover is { } cover && cover.Id == id ? cover : Apps.FindIcon(id);
+
     public async ValueTask DisposeAsync()
     {
         await Server.DisposeAsync();
         await Obs.DisposeAsync();
+        await _openApps.DisposeAsync();
         (Spotify as IDisposable)?.Dispose();
         Lan.Dispose();
         Certificates.Dispose();

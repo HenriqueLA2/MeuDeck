@@ -213,6 +213,25 @@ describe('painel no celular', { concurrency: false }, () => {
     await page.waitForFunction(() => document.querySelector('.toast').textContent === 'O OBS está fechado no PC.');
   });
 
+  it('abre aplicativos da lista do PC, com o ícone deles, e mostra quais estão abertos', async () => {
+    const key = (name, state = '') => `.key[aria-label="${name}"]${state}`;
+    await pair(page, pc);
+    await pc.command('apps-choose', 'apps');
+    await page.waitForSelector(key('Navegador', '[data-open="false"]'));
+    await page.waitForFunction(() => document.querySelectorAll('.icon img').length === 2);
+    assert.equal(await page.locator(`${key('Editor de vídeo')} svg[data-icon="app"]`).count(), 1);
+
+    await page.tap(key('Navegador'));
+    assert.equal(await pc.waitFor('app-opened'), 'navegador.exe');
+    await page.waitForSelector(key('Navegador', '[data-open="true"][data-result="ok"]'));
+    assert.equal(await page.locator('.key[data-open="true"]').count(), 1);
+
+    await pc.command('apps-close', 'apps');
+    await page.waitForSelector(key('Navegador', '[data-open="false"]'));
+    await pc.command('apps-clear', 'apps');
+    await page.waitForFunction(() => !document.querySelector('.key[data-open]'));
+  });
+
   it('acende só as teclas das cenas novas, sem redesenhar as outras', async () => {
     await pair(page, pc);
     await pc.command('spotify-open', 'spotify');

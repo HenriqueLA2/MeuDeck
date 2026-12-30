@@ -29,14 +29,25 @@ export class Key {
     // Só existe em botões de um grupo, como as cenas do OBS: diz qual é a atual.
     if (live.active == null) this.element.removeAttribute('aria-pressed');
     else this.element.setAttribute('aria-pressed', live.active);
-    this.#setIcon(live.icon ?? this.button.icon);
+    // Só existe em botões de aplicativo: diz se ele está aberto no PC.
+    if (live.open == null) delete this.element.dataset.open;
+    else this.element.dataset.open = live.open;
+    this.#setIcon(live.icon ?? this.button.icon, this.button.icon === 'app' ? live.iconImage : null);
     this.#setImage(live.image ?? null);
   }
 
-  #setIcon(shape) {
-    if (shape === this.#shape) return;
-    this.#shape = shape;
-    this.#icon.replaceChildren(icon(shape));
+  /** @param path Ícone do próprio aplicativo. Até ele chegar, ou se falhar, fica o desenho genérico. */
+  async #setIcon(shape, path) {
+    const wanted = path ?? shape;
+    if (wanted === this.#shape) return;
+    this.#shape = wanted;
+    if (!path) {
+      this.#icon.replaceChildren(icon(shape));
+      return;
+    }
+    const picture = h('img', { src: path, alt: '' });
+    const loaded = await picture.decode().then(() => true, () => false);
+    if (loaded && this.#shape === wanted) this.#icon.replaceChildren(picture);
   }
 
   /** Só troca depois de a imagem nova chegar, para a tecla não piscar entre duas músicas. */

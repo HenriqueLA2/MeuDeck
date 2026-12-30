@@ -1,9 +1,9 @@
 using System.Diagnostics;
 using System.Globalization;
+using MeuDeck.App.Platform;
 using MeuDeck.Core.Config;
 using MeuDeck.Core.Network;
 using MeuDeck.Core.Obs;
-using MeuDeck.Core.Security;
 
 namespace MeuDeck.App;
 
@@ -28,13 +28,15 @@ internal sealed class ConnectForm : Form
     private readonly Button _fix = new() { AutoSize = true, Padding = new Padding(10, 4, 10, 4), Margin = new Padding(0, 8, 0, 0), Visible = false };
     private readonly TableLayoutPanel _phones = CreateList();
     private readonly Label _lastPress = CreateText();
+    private readonly Label _apps = CreateText();
+    private readonly LinkLabel _chooseApps = CreateLink("Escolher aplicativos");
     private readonly Label _obsTitle = CreateHeading("OBS Studio");
     private readonly Label _obs = CreateText();
     private readonly LinkLabel _configureObs = CreateLink("Configurar OBS");
     private readonly Label _networksTitle = CreateHeading("Redes permitidas");
     private readonly TableLayoutPanel _networks = CreateList();
 
-    public ConnectForm(DeckController controller, Icon icon)
+    public ConnectForm(DeckController controller, DesktopApps desktop, Icon icon)
     {
         _controller = controller;
         SuspendLayout();
@@ -54,7 +56,8 @@ internal sealed class ConnectForm : Form
         _copyAddress.LinkClicked += (_, _) => SafeClipboard.TryCopy(CurrentUrl!);
         _renewPin.LinkClicked += (_, _) => _controller.Runtime.Pairing.RenewPin();
         // Depois do clique: abrir aqui dentro travaria um leitor de tela até a outra janela fechar.
-        _configureObs.LinkClicked += (_, _) => BeginInvoke(() => ObsForm.Edit(_controller.Runtime.ObsConfiguration, icon));
+        _chooseApps.LinkClicked += (_, _) => BeginInvoke(() => AppsForm.Open(_controller.Runtime.Apps, desktop, icon));
+        _configureObs.LinkClicked += (_, _) => BeginInvoke(() => ObsForm.Open(_controller.Runtime.ObsConfiguration, icon));
         _addresses.SelectedIndexChanged += (_, _) => RefreshView();
         _fix.Click += async (_, _) => await FixAsync();
         _timer.Tick += (_, _) =>
@@ -86,8 +89,11 @@ internal sealed class ConnectForm : Form
         }
     }
 
-    public void ShowLastPress(DeckButton button, PairedDevice device) =>
-        _lastPress.Text = $"Último toque: {button.Name}, às {DateTime.Now:HH:mm:ss}, de {device.Name}.";
+    public void ShowLastPress(DeckButton button)
+    {
+        _lastPress.Text = $"Último toque: {button.Name}, às {DateTime.Now:HH:mm:ss}.";
+        _lastPress.Visible = true;
+    }
 
     public void RefreshView()
     {
@@ -108,6 +114,7 @@ internal sealed class ConnectForm : Form
         var pin = _controller.Runtime.Pairing.Pin;
         _pin.Text = $"{pin[..3]} {pin[3..]}";
         ShowPhones();
+        ShowApps();
         ShowObs();
         ShowNetworks();
     }
@@ -194,6 +201,13 @@ internal sealed class ConnectForm : Form
             ? new ListItem(device.Id, device.Name, "conectado agora", IsActive: true)
             : new ListItem(device.Id, device.Name, "visto em " + FormatDate(device.LastSeenAt), IsActive: false))], devices.Revoke);
     }
+
+    private void ShowApps() => _apps.Text = _controller.Runtime.Apps.All.Count switch
+    {
+        0 => "Nenhum no painel ainda.",
+        1 => "1 no painel.",
+        var count => $"{count} no painel.",
+    };
 
     /// <summary>Quem não usa o OBS não precisa ver nada sobre ele.</summary>
     private void ShowObs()
@@ -290,7 +304,13 @@ internal sealed class ConnectForm : Form
         var phones = CreateColumn();
         phones.Margin = new Padding(0, 0, 24, 0);
         _lastPress.Margin = new Padding(0, 10, 0, 0);
-        phones.Controls.AddRange([CreateHeading("Celulares autorizados"), _phones, _lastPress]);
+        _lastPress.Visible = false; // até o primeiro toque, seria uma linha em branco
+        // Na mesma linha, para poupar altura.
+        var apps = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 8, 0, 0), WrapContents = false };
+        _apps.Margin = new Padding(0, 0, 14, 0);
+        apps.Controls.AddRange([_apps, _chooseApps]);
+        phones.Controls.AddRange(
+            [CreateHeading("Celulares autorizados"), _phones, _lastPress, CreateHeading("Aplicativos"), apps]);
         var others = CreateColumn();
         _obs.Margin = new Padding(0, 8, 0, 4);
         _obs.MaximumSize = new Size(290, 0);

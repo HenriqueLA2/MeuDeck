@@ -42,13 +42,11 @@ public sealed class SpotifyActionHandler : IActionHandler
             {
                 Available = state.IsOpen,
                 Icon = state.IsPlaying ? "pause" : "play",
-                Image = state.Cover is { } cover ? CoverPath(cover) : null,
+                Image = state.Cover?.Path,
                 Name = state.Title.Length > 0 ? state.Title : null,
             },
         };
     }
-
-    internal static string CoverPath(CoverImage cover) => $"/api/spotify/cover/{cover.Id}";
 
     private static ActionResult Refuse(string message) => new(false, message);
 }

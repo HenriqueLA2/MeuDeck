@@ -1,5 +1,6 @@
 # Usa o MeuDeck.exe publicado em um Windows de verdade, como uma pessoa usaria: permite a rede pela
-# janela, pareia um navegador, controla um player de mentira e um OBS de verdade e troca de versão.
+# janela, pareia um navegador, controla um player de mentira e um OBS de verdade, abre aplicativos do
+# Windows e troca de versão.
 # Precisa de um terminal de administrador, para o Windows não parar no pedido do firewall.
 param(
     [Parameter(Mandatory)] [string] $Exe,
@@ -15,6 +16,12 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
 Add-Type -AssemblyName System.Security.Cryptography.ProtectedData
+
+Add-Type -Namespace Win32 -Name User -MemberDefinition @'
+[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
+[DllImport("user32.dll")] public static extern void mouse_event(uint flags, int x, int y, uint data, UIntPtr extra);
+'@
 
 if (-not $env:CI) { throw 'Este teste altera o firewall, o OBS e o %AppData%. Rode só em uma máquina descartável, com CI=true.' }
 
@@ -71,6 +78,20 @@ function Invoke-InWindow($name, $title = 'MeuDeck') {
     $target = $element.FindFirst(
         'Subtree', (New-Condition ([Windows.Automation.AutomationElement]::IsInvokePatternAvailableProperty) $true))
     $target.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+}
+
+function Get-Front { [Win32.User]::GetForegroundWindow() }
+
+# Um clique em outro programa. Enquanto alguém usa o PC, o Windows não deixa qualquer um mudar o foco.
+function Use-OtherWindow($window) {
+    $place = $window.Current.BoundingRectangle
+    [Windows.Forms.Cursor]::Position = [Drawing.Point]::new($place.X + $place.Width / 2, $place.Y + $place.Height / 2)
+    Wait-Until {
+        Start-Sleep -Milliseconds 600 # mais que um clique duplo, e tempo de a janela anterior terminar de se mexer
+        foreach ($button in 2, 4) { [Win32.User]::mouse_event($button, 0, 0, 0, [UIntPtr]::Zero) }
+        Start-Sleep -Milliseconds 200
+        (Get-Front) -eq $window.Current.NativeWindowHandle
+    } 'a outra janela receber o clique'
 }
 
 function Save-Screen($name) {
@@ -176,6 +197,55 @@ try {
     Assert ($secrets -match 'protectedPassword' -and $secrets -notmatch 'senha-errada') 'a senha digitada fica criptografada'
     Get-Process obs64 | Stop-Process
 
+    # ---------- aplicativos ----------
+    $picker = 'Escolher aplicativos'
+    function Set-Apps($names) {
+        Invoke-InWindow $picker
+        Wait-Until { ($save = Find-InWindow 'Salvar' $picker) -and $save.Current.IsEnabled } 'a lista de aplicativos aparecer'
+        foreach ($name in $names) {
+            $box = (Find-InWindow 'Aplicativos' $picker).FindFirst(
+                'Children', (New-Condition ([Windows.Automation.AutomationElement]::NameProperty) $name))
+            $box.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
+        }
+        Save-Screen "aplicativos-$($names.Count)"
+        Invoke-InWindow 'Salvar' $picker
+        Wait-Until { -not (Find-Window $picker) } 'a janela de aplicativos fechar'
+    }
+    # O papel do celular, sem navegador.
+    function Push-Key($name) {
+        $answer = node "$PSScriptRoot/../panel/press.cjs" "https://${address}:8443" $pin "$env:TEMP/chave.txt" $name
+        if ($LASTEXITCODE -ne 0) { throw "FALHOU: a tecla $name não respondeu" }
+        $answer = $answer | ConvertFrom-Json
+        Write-Host "    $name respondeu em $($answer.ms) ms"
+        $answer
+    }
+
+    Set-Apps 'Notepad', 'Calculator'
+    $buttons = Get-Content "$data/config.json" -Raw
+    Assert ($buttons -match 'Notepad' -and $buttons -notmatch 'notepad\.exe') 'cada aplicativo marcado vira uma tecla, sem o caminho dele'
+
+    Start-Process charmap
+    $byHandle = { param($process) [Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle) }
+    Wait-Until { (Get-Process charmap).MainWindowHandle -ne 0 } 'a outra janela abrir'
+    $other = & $byHandle (Get-Process charmap)
+    [Win32.User]::SetWindowPos($other.Current.NativeWindowHandle, -1, 0, 0, 0, 0, 1) | Out-Null # sempre visível, para o clique não errar
+
+    Use-OtherWindow $other
+    Assert (Push-Key 'Notepad').ok 'tocar na tecla abre o aplicativo'
+    Wait-Until { ($process = Get-Process notepad -ErrorAction Ignore) -and (Get-Front) -eq $process.MainWindowHandle } 'o aplicativo aparecer na frente'
+    $notepad = Get-Front
+    Use-OtherWindow $other
+    Assert ((Push-Key 'Notepad').ok -and (Get-Front) -eq $notepad) 'tocar de novo traz a mesma janela para a frente'
+    [Windows.Automation.AutomationElement]::FromHandle($notepad).GetCurrentPattern(
+        [Windows.Automation.WindowPattern]::Pattern).SetWindowVisualState('Minimized')
+    Use-OtherWindow $other
+    Assert ((Push-Key 'Notepad').ok -and (Get-Front) -eq $notepad) 'uma janela minimizada também volta'
+    Assert (@(Get-Process notepad).Count -eq 1) 'o aplicativo não é aberto duas vezes'
+    Get-Process notepad, charmap | Stop-Process
+
+    Set-Apps @('Notepad')
+    Assert ((Get-Content "$data/config.json" -Raw) -notmatch 'Notepad') 'desmarcar o aplicativo retira a tecla'
+
     $commands = @(Get-Content "$Output/Spotify.txt") -join ' '
     Assert ($commands -eq 'Next Pause Play Previous') "o Spotify recebeu cada comando uma vez ($commands)"
     Assert (-not (Test-Path "$Output/Navegador.txt")) 'o outro player não recebeu nenhum comando'
@@ -202,7 +272,7 @@ try {
 }
 finally {
     Save-Screen 'fim'
-    Get-Process MeuDeck, Spotify, Navegador, obs64 -ErrorAction Ignore | Stop-Process
+    Get-Process MeuDeck, Spotify, Navegador, obs64, notepad, charmap -ErrorAction Ignore | Stop-Process
     Copy-Item "$data/logs" $Output -Recurse -ErrorAction Ignore
     Get-Rules | Remove-NetFirewallRule
 }

@@ -21,6 +21,7 @@ internal static class Diagnostics
             .AppendLine("Conectados: " + JoinOrNone(runtime.Hub.Phones.Select(phone => $"{phone.Name} ({phone.Address})")))
             .AppendLine($"Autorizados: {runtime.Devices.Devices.Count}")
             .AppendLine($"Spotify: {(runtime.Spotify.State.IsOpen ? "encontrado" : "não encontrado")}; {runtime.Spotify.Details}")
+            .AppendLine("Aplicativos: " + JoinOrNone(runtime.Apps.All.Select(app => app.Name)))
             .AppendLine($"OBS: {runtime.Obs.State.Description}; "
                 + $"porta e senha {(runtime.ObsConfiguration.Manual is null ? "lidas do OBS" : "digitadas")}")
             .AppendLine()

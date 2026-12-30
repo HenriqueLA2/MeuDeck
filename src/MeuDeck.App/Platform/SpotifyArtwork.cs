@@ -1,5 +1,6 @@
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
+using MeuDeck.Core.Images;
 using MeuDeck.Core.Spotify;
 using Windows.Storage.Streams;
 
@@ -11,10 +12,10 @@ internal sealed class SpotifyArtwork
     private const ulong MaxBytes = 4 * 1024 * 1024;
 
     // A mesma capa chega várias vezes seguidas; só a primeira precisa ser recortada.
-    private CoverImage? _original;
-    private CoverImage? _cropped;
+    private PanelImage? _original;
+    private PanelImage? _cropped;
 
-    public async Task<CoverImage?> ReadAsync(IRandomAccessStreamReference? thumbnail)
+    public async Task<PanelImage?> ReadAsync(IRandomAccessStreamReference? thumbnail)
     {
         if (thumbnail is null) return null;
 
@@ -23,13 +24,13 @@ internal sealed class SpotifyArtwork
         var content = new byte[stream.Size];
         await stream.AsStreamForRead().ReadExactlyAsync(content);
 
-        var original = CoverImage.TryCreate(content);
+        var original = PanelImage.TryCreate(content);
         if (original is null || original.Equals(_original)) return _cropped;
         (_original, _cropped) = (original, Crop(original));
         return _cropped;
     }
 
-    private static CoverImage Crop(CoverImage original)
+    private static PanelImage Crop(PanelImage original)
     {
         using var source = new Bitmap(new MemoryStream(original.Content));
         if (ArtworkFinder.Find(ReadPixels(source), source.Width, source.Height) is not { } area) return original;
@@ -37,7 +38,7 @@ internal sealed class SpotifyArtwork
         using var artwork = source.Clone(new Rectangle(area.X, area.Y, area.Size, area.Size), PixelFormat.Format32bppArgb);
         using var output = new MemoryStream();
         artwork.Save(output, ImageFormat.Png);
-        return CoverImage.TryCreate(output.ToArray()) ?? original;
+        return PanelImage.TryCreate(output.ToArray()) ?? original;
     }
 
     private static int[] ReadPixels(Bitmap image)

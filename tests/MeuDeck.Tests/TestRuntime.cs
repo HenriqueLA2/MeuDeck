@@ -1,12 +1,15 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Security;
 using System.Security.Cryptography.X509Certificates;
 using MeuDeck.Core;
 using MeuDeck.Core.Actions;
+using MeuDeck.Core.Apps;
 using MeuDeck.Core.Network;
 using MeuDeck.Core.Obs;
 using MeuDeck.Core.Config;
 using MeuDeck.Core.Security;
+using MeuDeck.Core.Images;
 using MeuDeck.Core.Spotify;
 using Microsoft.Extensions.Time.Testing;
 
@@ -35,6 +38,8 @@ internal sealed class TestRuntime : IAsyncDisposable
             CreateSpotifyPlayer = _ => Spotify,
             ReadObsSettings = () => ObsSettings,
             ObsRetryDelay = TimeSpan.FromMilliseconds(100),
+            CreateDesktopApps = _ => Desktop,
+            OpenAppsInterval = TimeSpan.FromMilliseconds(50),
             DiscoverAddresses = () => Addresses,
             Time = Time,
         });
@@ -55,6 +60,8 @@ internal sealed class TestRuntime : IAsyncDisposable
     public RecordingNotifier Notifier { get; } = new();
 
     public FakeSpotify Spotify { get; } = new();
+
+    public FakeDesktop Desktop { get; } = new();
 
     public ObsSettings ObsSettings { get; set; } = new ObsSettings.NotFound();
 
@@ -111,8 +118,8 @@ internal sealed class RecordingNotifier : IDesktopNotifier
 internal sealed class FakeSpotify : ISpotifyPlayer
 {
     /// <summary>Um PNG não precisa estar completo para o servidor: só o começo é conferido.</summary>
-    public static CoverImage Cover(byte variation = 0) =>
-        CoverImage.TryCreate([0x89, (byte)'P', (byte)'N', (byte)'G', variation])!;
+    public static PanelImage Cover(byte variation = 0) =>
+        PanelImage.TryCreate([0x89, (byte)'P', (byte)'N', (byte)'G', variation])!;
 
     public SpotifyState State { get; private set; } = SpotifyState.Closed;
 
@@ -124,7 +131,7 @@ internal sealed class FakeSpotify : ISpotifyPlayer
 
     public event Action? StateChanged;
 
-    public void Play(string title, string artist = "Artista", CoverImage? cover = null) =>
+    public void Play(string title, string artist = "Artista", PanelImage? cover = null) =>
         Change(new SpotifyState(true, true, true, true, title, artist, cover));
 
     public void Change(SpotifyState state)
@@ -137,6 +144,38 @@ internal sealed class FakeSpotify : ISpotifyPlayer
     {
         Commands.Add(command);
         return Task.FromResult(Accepts);
+    }
+}
+
+/// <summary>Um Windows de mentira: anota o que foi aberto e deixa o teste dizer o que tem janela.</summary>
+internal sealed class FakeDesktop : IDesktopApps
+{
+    private readonly ConcurrentDictionary<string, byte> _windows = new();
+
+    /// <summary>Caminhos que o MeuDeck mandou abrir.</summary>
+    public ConcurrentQueue<string> Opened { get; } = [];
+
+    public AppOpening Result { get; set; } = AppOpening.Opened;
+
+    /// <summary>Quantas vezes alguém perguntou o que está aberto.</summary>
+    public int Looks { get; private set; }
+
+    public bool Fails { get; set; }
+
+    public Task<AppOpening> OpenAsync(AllowedApp app, CancellationToken cancellation)
+    {
+        Opened.Enqueue(app.Target);
+        if (Result == AppOpening.Opened) _windows[app.Target] = 0;
+        return Task.FromResult(Result);
+    }
+
+    public void Close(string target) => _windows.TryRemove(target, out _);
+
+    public IReadOnlySet<string> FindOpen(IReadOnlyList<AllowedApp> apps)
+    {
+        Looks++;
+        if (Fails) throw new InvalidOperationException("O sistema não respondeu.");
+        return apps.Where(app => _windows.ContainsKey(app.Target)).Select(app => app.Id).ToHashSet();
     }
 }
 

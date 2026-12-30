@@ -2,6 +2,7 @@
 const { spawn } = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
+const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 const readline = require('node:readline');
@@ -19,6 +20,11 @@ class Pc {
   static async start() {
     const pc = new Pc();
     pc.folder = fs.mkdtempSync(path.join(os.tmpdir(), 'meudeck-painel-'));
+    // Cada PC de teste tem a própria porta: assim vários testes podem rodar ao mesmo tempo.
+    const security = path.join(pc.folder, 'security.json');
+    if (!fs.existsSync(security)) {
+      fs.writeFileSync(security, JSON.stringify({ version: 1, port: await findFreePort(), protectedPin: '', devices: [] }));
+    }
     pc.events = [];
     pc.process = spawn('dotnet', [HOST, pc.folder]);
     readline.createInterface({ input: pc.process.stdout }).on('line', (line) => pc.events.push(JSON.parse(line)));
@@ -62,6 +68,15 @@ class Pc {
     await gone;
     fs.rmSync(this.folder, { recursive: true, force: true });
   }
+}
+
+function findFreePort() {
+  return new Promise((resolve, reject) => {
+    const probe = net.createServer().on('error', reject).listen(0, '127.0.0.1', () => {
+      const { port } = probe.address();
+      probe.close(() => resolve(port));
+    });
+  });
 }
 
 /** Abre o painel. Sem "trusted", passa pelo aviso do Chrome, como no modo rápido. */

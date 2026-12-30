@@ -1,6 +1,7 @@
 using MeuDeck.Core.Actions;
 using MeuDeck.Core.Config;
 using MeuDeck.Core.Security;
+using MeuDeck.Core.Images;
 using MeuDeck.Core.Spotify;
 
 namespace MeuDeck.Tests;
@@ -51,7 +52,7 @@ public sealed class SpotifyTests
     [InlineData(new byte[] { 0x3C, 0x73, 0x76, 0x67 }, null)]
     [InlineData(new byte[0], null)]
     public void Capa_so_e_aceita_em_formatos_de_imagem_conhecidos(byte[] content, string? expected) =>
-        Assert.Equal(expected, CoverImage.TryCreate(content)?.ContentType);
+        Assert.Equal(expected, PanelImage.TryCreate(content)?.ContentType);
 
     [Theory]
     [InlineData(34, 1, 233)]

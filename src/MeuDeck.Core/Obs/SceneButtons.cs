@@ -38,13 +38,14 @@ internal static class SceneButtons
         var updated = LinkButtons(config, obs.Find);
 
         var known = updated.KnownScenes ?? [];
-        var linked = Buttons(updated).Select(item => item.Action.Scene).ToHashSet();
+        var linked = updated.Pages.SelectMany(page => page.Buttons)
+            .Select(button => button.Action).OfType<ObsSceneAction>().Select(action => action.Scene).ToHashSet();
         var added = obs.Scenes
             .Where(scene => !known.Contains(Key(scene)) && !known.Contains(scene.Name) && !linked.Contains(scene.Name))
             .Select(scene => new DeckButton(
                 Guid.NewGuid().ToString("N"), scene.Name, "scene", Violet, new ObsSceneAction(scene.Name, scene.Id)))
             .ToList();
-        if (added.Count > 0) updated = AddToFirstPage(updated, added);
+        updated = updated.AddButtons(added);
 
         // Ao atualizar o OBS, uma cena conhecida pelo nome passa a ser conhecida pelo identificador.
         var identified = obs.Scenes.Where(scene => scene.Id is not null).Select(scene => scene.Name).ToHashSet();
@@ -64,42 +65,16 @@ internal static class SceneButtons
 
     private static string Key(ObsScene scene) => scene.Id ?? scene.Name;
 
-    private static IEnumerable<(DeckButton Button, ObsSceneAction Action)> Buttons(DeckConfig config) =>
-        from page in config.Pages
-        from button in page.Buttons
-        let action = button.Action as ObsSceneAction
-        where action is not null
-        select (button, action);
-
     /// <summary>Aponta os botões para o nome e o identificador atuais das cenas.</summary>
-    private static DeckConfig LinkButtons(DeckConfig config, Func<ObsSceneAction, ObsScene?> find)
+    private static DeckConfig LinkButtons(DeckConfig config, Func<ObsSceneAction, ObsScene?> find) => config.ChangeButtons(button =>
     {
-        var changes = new Dictionary<string, DeckButton>();
-        foreach (var (button, action) in Buttons(config))
+        if (button.Action is not ObsSceneAction action || find(action) is not { } scene) return button;
+        if (scene.Name == action.Scene && scene.Id == action.SceneId) return button;
+        return button with
         {
-            if (find(action) is not { } scene || (scene.Name == action.Scene && scene.Id == action.SceneId)) continue;
             // O nome do botão acompanha a cena, a menos que a pessoa tenha escolhido outro.
-            var name = button.Name == action.Scene ? scene.Name : button.Name;
-            changes[button.Id] = button with { Name = name, Action = new ObsSceneAction(scene.Name, scene.Id) };
-        }
-        if (changes.Count == 0) return config;
-        return config with
-        {
-            Pages = [.. config.Pages.Select(page => page with
-            {
-                Buttons = [.. page.Buttons.Select(button => changes.GetValueOrDefault(button.Id, button))],
-            })],
+            Name = button.Name == action.Scene ? scene.Name : button.Name,
+            Action = new ObsSceneAction(scene.Name, scene.Id),
         };
-    }
-
-    private static DeckConfig AddToFirstPage(DeckConfig config, List<DeckButton> added)
-    {
-        if (config.Pages.Count == 0) return config with { Pages = [new DeckPage("main", "Principal", added)] };
-        var first = config.Pages[0];
-        // O botão de teste fica por último enquanto estiver lá.
-        var end = first.Buttons is [.., { Action: TestAction }] ? first.Buttons.Count - 1 : first.Buttons.Count;
-        var buttons = first.Buttons.ToList();
-        buttons.InsertRange(end, added);
-        return config with { Pages = [first with { Buttons = buttons }, .. config.Pages.Skip(1)] };
-    }
+    });
 }
