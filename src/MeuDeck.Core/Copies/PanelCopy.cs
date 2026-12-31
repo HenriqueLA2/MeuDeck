@@ -34,8 +34,10 @@ public sealed record PanelCopy(int Version, DateTimeOffset SavedAt, DeckConfig P
                 throw new DataFileException("Esta cópia foi feita por uma versão mais nova do MeuDeck. Atualize o programa e tente de novo.", canRetry: false);
 
             var copy = document.Deserialize<PanelCopy>(DeckJson.File) ?? throw NotACopy();
+            // Um lugar vazio em uma lista ("null") passa pela leitura, e só aqui dá para perceber.
+            if (copy.Panel.Pages.Any(page => page is null || page.Buttons.Any(button => button is null))) throw NotACopy();
             // O identificador dá nome ao arquivo do ícone. Um inventado poderia apontar para fora da pasta.
-            if (copy.Apps.Any(app => !Guid.TryParseExact(app.Id, "N", out _))) throw NotACopy();
+            if (copy.Apps.Any(app => app is null || !Guid.TryParseExact(app.Id, "N", out _))) throw NotACopy();
             return copy with { Panel = ConfigUpgrade.Apply(copy.Panel) };
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException)

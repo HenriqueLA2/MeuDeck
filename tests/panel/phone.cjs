@@ -72,7 +72,9 @@ class Pc {
   /** Para de responder sem fechar nada, como um Wi-Fi que morre em silêncio. */
   freeze() { this.process.kill('SIGSTOP'); }
 
-  unfreeze() { this.process.kill('SIGCONT'); }
+  unfreeze() {
+    if (process.platform !== 'win32') this.process.kill('SIGCONT'); // no Windows, este sinal não existe
+  }
 
   async exit() {
     this.unfreeze();

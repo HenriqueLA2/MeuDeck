@@ -675,7 +675,8 @@ button.row:active strong { opacity: .6; }
 .error { flex: 1 0 100%; color: #ff8a82; }
 .error:empty { display: none; }
 
-.fine-print { display: inline-block; padding: 18px 0; color: var(--muted); font-size: 13px; }
+.fine-print { color: var(--muted); font-size: 13px; }
+.fine-print a { display: inline-block; padding: 18px 0; color: inherit; }
 
 .guide { display: grid; gap: 18px; padding-top: 8px; }
 .guide > p { color: var(--muted); }

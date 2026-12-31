@@ -82,6 +82,11 @@ public sealed class CopyTests : IAsyncDisposable
     [Theory]
     [InlineData("isto não é json", "não é uma cópia")]
     [InlineData("[]", "não é uma cópia")]
+    [InlineData("null", "não é uma cópia")]
+    [InlineData("""{ "version": 1, "savedAt": "2026-12-31T10:00:00Z", "panel": { "version": 4, "pages": [ null ] }, "apps": [] }""", "não é uma cópia")]
+    [InlineData("""{ "version": 1, "savedAt": "2026-12-31T10:00:00Z", "panel": { "version": 4, "pages": [ { "id": "p", "name": "P", "buttons": [ null ] } ] }, "apps": [] }""", "não é uma cópia")]
+    [InlineData("""{ "version": 1, "savedAt": "2026-12-31T10:00:00Z", "panel": { "version": 4, "pages": [] }, "apps": [ null ] }""", "não é uma cópia")]
+    [InlineData("""{ "version": 1, "savedAt": "2026-12-31T10:00:00Z", "panel": { "version": 4, "pages": [] } }""", "não é uma cópia")]
     [InlineData("""{ "version": 1, "devices": [] }""", "não é uma cópia")]
     [InlineData("""{ "version": 1, "savedAt": "2026-12-31T10:00:00Z", "panel": { "version": 4, "pages": [] }, "apps": [ { "id": "../../../x", "name": "A", "target": "a.exe" } ] }""", "não é uma cópia")]
     [InlineData("""{ "version": 1, "savedAt": "2026-12-31T10:00:00Z", "panel": { "version": 4, "pages": [ { "id": "p", "name": "P", "buttons": [ { "id": "b", "name": "B", "icon": "i", "color": "#fff", "action": { "type": "comando", "command": "cmd" } } ] } ] }, "apps": [] }""", "não é uma cópia")]
@@ -92,6 +97,46 @@ public sealed class CopyTests : IAsyncDisposable
         var file = Path.Combine(_test.Folder, "arquivo.meudeck");
         File.WriteAllText(file, content);
         Assert.Contains(explanation, Assert.Throws<DataFileException>(() => PanelCopy.Read(file)).Message);
+    }
+
+    /// <summary>Entre excluir e desfazer, no celular, alguém restaurou no PC uma cópia que já trazia de volta.</summary>
+    [Fact]
+    public void Desfazer_depois_de_restaurar_nao_duplica_nada()
+    {
+        var games = Edit(new CreatePage("Jogos")).Id!;
+        var moved = Edit(new CreateButton(games, "Nova", "heart", "#ff0000", "test-connection")).Id!;
+        var copy = Copies.TakeCopy();
+        var key = copy.Panel.Pages[0].Buttons[0].Id;
+        Edit(new DeleteButton(key));
+        Edit(new DeletePage(games));
+        _test.Runtime.Restore(copy);
+        Edit(new Restore(key));
+        Edit(new Restore(games));
+        AssertSamePanel(copy.Panel, _test.Runtime.Config.Current);
+
+        // Desta vez, a tecla voltou em outra página: a página excluída volta sem ela.
+        var before = copy with { Panel = copy.Panel with { Pages = [copy.Panel.Pages[0] with { Buttons = [copy.Panel.FindButton(moved)!] }] } };
+        Edit(new DeletePage(games));
+        _test.Runtime.Restore(before);
+        Edit(new Restore(games));
+        Assert.Equal([moved], _test.Runtime.Config.Current.Pages[0].Buttons.Select(button => button.Id));
+        Assert.Empty(_test.Runtime.Config.Current.Pages[1].Buttons);
+    }
+
+    [Fact]
+    public async Task Tecla_de_aplicativo_que_nao_veio_fica_apagada_e_pode_ganhar_outra_acao()
+    {
+        _test.Runtime.Apps.Choose([Chat]);
+        var copy = Copies.TakeCopy();
+        var key = copy.Panel.ButtonsOf(copy.Apps[0].Id).Single();
+        _test.Runtime.Restore(copy with { Apps = [] });
+        Assert.False(_test.Runtime.Live.Buttons[key.Id].Available);
+
+        // Reabrir o app não tira a tecla do lugar.
+        await using var reopened = new TestRuntime(_test.Folder);
+        Assert.False(reopened.Runtime.Live.Buttons[key.Id].Available);
+        Assert.True(reopened.Runtime.Editor.Apply(new ChangeButton(key.Id, "Teste", "bell", "#ff0000", "test-connection")).Ok);
+        Assert.IsType<TestAction>(reopened.Runtime.Config.Current.FindButton(key.Id)!.Action);
     }
 
     [Fact]

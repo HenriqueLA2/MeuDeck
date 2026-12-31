@@ -122,20 +122,12 @@ public sealed class DeckEditor(ConfigStore config, ActionCatalog catalog, ILogge
             Deleted: new DeletedPage(page, config.Pages.TakeWhile(other => other.Id != page.Id).Count()));
     }
 
-    private DeckConfig BringBack(DeckConfig config, string id)
+    private DeckConfig BringBack(DeckConfig config, string id) => _deleted.Find(item => item.Id == id) switch
     {
-        switch (_deleted.Find(item => item.Id == id))
-        {
-            case DeletedPage(var page, var index):
-                List<DeckPage> pages = [.. config.Pages];
-                pages.Insert(Math.Min(index, pages.Count), page);
-                return config with { Pages = pages };
-            case DeletedButton(var button, var place):
-                return config.PutBack(button, place);
-            default:
-                throw new EditRefusedException("Não dá mais para desfazer.");
-        }
-    }
+        DeletedPage(var page, var index) => config.PutBack(page, index),
+        DeletedButton(var button, var place) => config.PutBack(button, place),
+        _ => throw new EditRefusedException("Não dá mais para desfazer."),
+    };
 
     private void Remember(Deleted deleted)
     {

@@ -51,7 +51,7 @@ public sealed partial class UpdateChecker : IDisposable
     {
         (_running, _time, _logger) = (running, time, logger);
         _file = new JsonFile<UpdateState>(path, CurrentVersion, logger);
-        _state = _file.Load() ?? new UpdateState(CurrentVersion);
+        _state = Load();
         _http = new HttpClient(handler) { Timeout = Patience };
         _timer = time.CreateTimer(_ => _ = RunAsync(), null, FirstCheck, Pause);
     }
@@ -84,6 +84,20 @@ public sealed partial class UpdateChecker : IDisposable
     {
         _timer.Dispose();
         _http.Dispose();
+    }
+
+    private UpdateState Load()
+    {
+        try
+        {
+            return _file.Load() ?? new UpdateState(CurrentVersion);
+        }
+        catch (DataFileException ex)
+        {
+            // Nada disto é motivo para o painel não abrir. Sem saber o que a pessoa escolheu, o app não pergunta nada.
+            _logger.LogWarning(ex, "Não deu para ler as opções de atualização.");
+            return new UpdateState(CurrentVersion, Enabled: false);
+        }
     }
 
     private async Task RunAsync()

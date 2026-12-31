@@ -352,14 +352,18 @@ try {
 
     # ---------- versão nova ----------
     # A pergunta vai para o GitHub de verdade. Esta cópia diz ser a 0.0.1, então qualquer versão publicada é mais nova.
-    Wait-Until { (Get-Content "$data/updates.json" -Raw -ErrorAction Ignore) -match '"latest": "(\d+\.\d+\.\d+)"' } 'o app perguntar se há versão nova' 100
-    $latest = $Matches[1]
+    Wait-Until { (Get-Content "$data/updates.json" -Raw -ErrorAction Ignore) -match '"latest"' } 'o app perguntar se há versão nova' 100
+    $latest = (Get-Content "$data/updates.json" -Raw | ConvertFrom-Json).latest
+    Assert ([version] $latest -ge [version] '1.0.0') "o GitHub diz qual é a última versão ($latest)"
     Assert (Find-InWindow "Baixar a versão $latest") "a janela oferece a versão $latest"
     $box = (Find-InWindow 'Avisar quando sair versão nova').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
     $box.Toggle()
     Wait-Until { (Get-Content "$data/updates.json" -Raw) -match '"enabled": false' } 'a opção desligar'
     Assert (-not (Find-InWindow "Baixar a versão $latest")) 'desligada a opção, o app não fala mais de versões'
     $box.Toggle()
+
+    # O .NET extrai nesta pasta o que não consegue rodar de dentro do .exe. Antivírus desconfiam disso.
+    Assert (-not (Test-Path "$env:TEMP/.net/MeuDeck")) 'o programa roda sem extrair nada para a pasta temporária'
 
     # ---------- retirada da permissão ----------
     Invoke-InWindow "Remover $($connection.Name)"

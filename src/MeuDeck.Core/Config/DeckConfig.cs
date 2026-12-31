@@ -43,14 +43,29 @@ public sealed record DeckConfig(int Version, IReadOnlyList<DeckPage> Pages, IRea
         return new ButtonPlace(page.Id, page.Buttons.TakeWhile(other => other != button).Count());
     }
 
-    /// <summary>Devolve um botão ao lugar de antes ou, se a página não existe mais, ao começo do painel.</summary>
-    public DeckConfig PutBack(DeckButton button, ButtonPlace place) =>
-        ChangePage((Pages.FirstOrDefault(page => page.Id == place.Page) ?? Pages[0]).Id, page =>
+    /// <summary>
+    /// Devolve um botão ao lugar de antes ou, se a página não existe mais, ao começo do painel. Um que já voltou de
+    /// outro jeito, com uma cópia restaurada, fica como está.
+    /// </summary>
+    public DeckConfig PutBack(DeckButton button, ButtonPlace place)
+    {
+        if (FindButton(button.Id) is not null) return this;
+        return ChangePage((Pages.FirstOrDefault(page => page.Id == place.Page) ?? Pages[0]).Id, page =>
         {
             var buttons = page.Buttons.ToList();
             buttons.Insert(Math.Min(place.Index, buttons.Count), button);
             return page with { Buttons = buttons };
         });
+    }
+
+    /// <summary>O mesmo que <see cref="PutBack(DeckButton, ButtonPlace)"/>, para uma página inteira.</summary>
+    public DeckConfig PutBack(DeckPage page, int index)
+    {
+        if (Pages.Any(other => other.Id == page.Id)) return this;
+        List<DeckPage> pages = [.. Pages];
+        pages.Insert(Math.Min(index, pages.Count), page with { Buttons = [.. page.Buttons.Where(button => FindButton(button.Id) is null)] });
+        return this with { Pages = pages };
+    }
 
     /// <summary>Troca ou retira (nulo) botões de qualquer página. Sem mudança nenhuma, devolve a mesma configuração.</summary>
     public DeckConfig ChangeButtons(Func<DeckButton, DeckButton?> change)

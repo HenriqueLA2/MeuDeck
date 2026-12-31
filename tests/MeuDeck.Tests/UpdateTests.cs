@@ -76,6 +76,21 @@ public sealed class UpdateTests
         await UntilAsync(() => second.Runtime.Updates.Available is not null);
     }
 
+    /// <summary>Um arquivo de opções não pode impedir o painel de abrir, nem trocar uma escolha que ninguém leu.</summary>
+    [Fact]
+    public async Task Opcoes_de_uma_versao_mais_nova_nao_impedem_de_abrir_e_o_app_nao_pergunta_nada()
+    {
+        var github = new FakeGitHub { Latest = $"{Page}/tag/v9.0.0" };
+        await using var first = Open("1.2.0", github);
+        var file = Path.Combine(first.Folder, "updates.json");
+        const string content = """{ "version": 99, "channel": "beta" }""";
+        File.WriteAllText(file, content);
+        await using var second = Open("1.2.0", github, first.Folder);
+        await PassAsync(second, TimeSpan.FromDays(3));
+        Assert.Empty(github.Requests);
+        Assert.Equal(content, File.ReadAllText(file));
+    }
+
     [Theory]
     [InlineData("https://github.com/outra-pessoa/MeuDeck/releases/tag/v9.0.0")]
     [InlineData("https://github.com.example/HenriqueLA2/MeuDeck/releases/tag/v9.0.0")]

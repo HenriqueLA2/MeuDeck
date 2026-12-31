@@ -322,10 +322,15 @@ public sealed class ObsTests : IAsyncLifetime
         Assert.Null(_test.Runtime.ObsConfiguration.Manual);
     }
 
-    private string? ActiveButton() =>
-        _test.Runtime.Config.Current.Pages[0].Buttons
-            .Where(button => button.Action is ObsSceneAction)
-            .SingleOrDefault(button => StateOf(button.Name).Active == true)?.Name;
+    /// <summary>A cena em destaque, ou nulo. No instante de uma troca, dá para ver a antiga e a nova: vêm as duas.</summary>
+    private string? ActiveButton()
+    {
+        var states = _test.Runtime.Live.Buttons;
+        var active = _test.Runtime.Config.Current.Pages[0].Buttons
+            .Where(button => button.Action is ObsSceneAction && states.TryGetValue(button.Id, out var state) && state.Active == true)
+            .Select(button => button.Name).ToList();
+        return active.Count == 0 ? null : string.Join(" e ", active);
+    }
 
     private ButtonState StateOf(string name) => _test.Runtime.Live.Buttons[FindScene(_test, name)!.Id];
 

@@ -8,7 +8,7 @@ namespace MeuDeck.App;
 /// <summary>Cópias de segurança: voltar a uma que o MeuDeck guardou sozinho, salvar em um arquivo ou abrir um.</summary>
 internal sealed class CopiesForm : Form
 {
-    private const int ContentWidth = 470;
+    private const int ContentWidth = 490;
     private const int DateWidth = 150;
     private const string Filter = $"Cópia do painel do MeuDeck (*{PanelCopy.Extension})|*{PanelCopy.Extension}";
 
@@ -143,7 +143,7 @@ internal sealed class CopiesForm : Form
         var adapted = CopyAdapter.Adapt(copy, await ReadInstalledAsync(), _runtime.Apps.All, IsLocalProgram);
         List<string> text = [$"{Summarize(copy)}, de {FormatDate(copy.SavedAt).ToLowerInvariant()}. O painel de agora também fica guardado nesta lista."];
         if (adapted.Missing.Count > 0)
-            text.Add($"Não encontrei neste PC: {string.Join(", ", adapted.Missing)}. As teclas deles ficam apagadas até você escolher outro aplicativo.");
+            text.Add($"Não encontrei neste PC: {string.Join(", ", adapted.Missing)}. As teclas deles ficam apagadas; no celular, dá para trocar a ação delas ou excluí-las.");
         if (adapted.Strangers.Count > 0)
         {
             text.Add("Estes programas não estão no Menu Iniciar. Só continue se foi você quem salvou este arquivo:"
@@ -179,9 +179,12 @@ internal sealed class CopiesForm : Form
         }
     }
 
-    /// <summary>Procurar em outro computador da rede entregaria a ele a identificação desta conta do Windows.</summary>
+    /// <summary>
+    /// Só caminhos como "C:\...": procurar em outro computador da rede entregaria a ele a identificação desta conta
+    /// do Windows.
+    /// </summary>
     private static bool IsLocalProgram(string path) =>
-        Path.IsPathFullyQualified(path) && !path.StartsWith(@"\\", StringComparison.Ordinal) && File.Exists(path);
+        path is [_, ':', ..] && Path.IsPathFullyQualified(path) && File.Exists(path);
 
     private void Explain(string problem) => MessageBox.Show(this, problem, "MeuDeck", MessageBoxButtons.OK, MessageBoxIcon.Warning);
 

@@ -37,7 +37,8 @@ internal sealed class PanelFiles
         var placeholders = new Dictionary<string, string>
         {
             ["{{version}}"] = Version,
-            ["{{files}}"] = string.Join(' ', contents.Keys.Except(["/index.html", "/sw.js"]).Prepend("/")),
+            // Os textos de licença ficam no PC: não há por que cada celular guardar uma cópia.
+            ["{{files}}"] = string.Join(' ', contents.Keys.Except(["/index.html", "/sw.js"]).Where(path => !path.EndsWith(".txt")).Prepend("/")),
         };
         _files = contents.ToDictionary(item => item.Key, item => CreateFile(item.Key, item.Value, placeholders));
         _files["/"] = _files["/index.html"];
