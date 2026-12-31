@@ -4,6 +4,7 @@ using System.Net.WebSockets;
 using MeuDeck.Core.Actions;
 using MeuDeck.Core.Config;
 using MeuDeck.Core.Editing;
+using MeuDeck.Core.Network;
 using MeuDeck.Core.Security;
 using Microsoft.Extensions.Logging;
 
@@ -29,21 +30,24 @@ public sealed class DeckHub(
 
     public event Action? PhonesChanged;
 
+    public bool IsConnected(string deviceId) => _clients.Keys.Any(client => client.Device.Id == deviceId);
+
+    /// <param name="route">Por qual endereço do PC ele chegou.</param>
     internal async Task RunAsync(
-        WebSocket socket, PairedDevice device, IPAddress address, string panelVersion, CancellationToken aborted)
+        WebSocket socket, PairedDevice device, IPAddress address, PhoneRoute? route, string panelVersion, CancellationToken aborted)
     {
         using var client = new DeckClient(socket, device, address, time.GetUtcNow(), aborted);
         _clients[client] = 0;
-        // Se o acesso foi revogado entre a conferência da chave e este ponto, a revogação não achou o cliente.
-        if (devices.Devices.All(known => known.Id != device.Id)) client.Close((WebSocketCloseStatus)AccessRevoked, "Acesso removido.");
-        // O mesmo vale para quem conecta no instante em que o servidor está fechando.
-        if (_closing) SayGoodbye(client);
-
-        logger.LogInformation("{Nome} conectou de {Endereco}.", device.Name, address);
-        devices.MarkSeen(device.Id);
-        PhonesChanged?.Invoke();
         try
         {
+            // Se o acesso foi revogado entre a conferência da chave e este ponto, a revogação não achou o cliente.
+            if (devices.Devices.All(known => known.Id != device.Id)) client.Close((WebSocketCloseStatus)AccessRevoked, "Acesso removido.");
+            // O mesmo vale para quem conecta no instante em que o servidor está fechando.
+            if (_closing) SayGoodbye(client);
+
+            logger.LogInformation("{Nome} conectou de {Endereco}.", device.Name, address);
+            devices.MarkSeen(device.Id, route);
+            PhonesChanged?.Invoke();
             client.Send(ServerMessages.Hello(machineName, panelVersion, device.Name));
             client.Send(ServerMessages.Layout(config.Current));
             client.Send(ServerMessages.Live(live));
@@ -91,7 +95,7 @@ public sealed class DeckHub(
 
     public void BroadcastLiveState() => Broadcast(ServerMessages.Live(live));
 
-    /// <summary>Derruba na hora as conexões de um celular que perdeu o acesso.</summary>
+    /// <summary>Deixa de obedecer na hora um celular que perdeu o acesso, e encerra as conexões dele.</summary>
     public void Disconnect(string deviceId)
     {
         foreach (var client in _clients.Keys.Where(client => client.Device.Id == deviceId))

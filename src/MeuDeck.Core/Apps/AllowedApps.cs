@@ -14,7 +14,10 @@ public sealed record AppChoice(string Name, string Target, PanelImage? Icon);
 
 public sealed record AppsChange(IReadOnlyList<AllowedApp> Added, IReadOnlyList<AllowedApp> Removed);
 
-internal sealed record AppsFile(int Version, IReadOnlyList<AllowedApp> Apps);
+internal sealed record AppsFile(int Version, IReadOnlyList<AllowedApp> Apps)
+{
+    public const int CurrentVersion = 1;
+}
 
 /// <summary>
 /// Os aplicativos que o celular pode abrir. Ficam em um arquivo próprio, o apps.json, porque o
@@ -30,13 +33,16 @@ public sealed class AllowedApps
     public AllowedApps(string folder, ILogger<AllowedApps> logger)
     {
         _logger = logger;
-        _file = new JsonFile<AppsFile>(Path.Combine(folder, "apps.json"), logger);
+        _file = new JsonFile<AppsFile>(Path.Combine(folder, "apps.json"), AppsFile.CurrentVersion, logger);
         _iconFolder = Path.Combine(folder, "icons");
         All = _file.Load()?.Apps ?? [];
         _icons = ReadIcons();
     }
 
     public IReadOnlyList<AllowedApp> All { get; private set; }
+
+    /// <summary>O que se perdeu ao abrir o arquivo, em uma frase para a pessoa, ou nulo.</summary>
+    public string? Loss => _file.Loss;
 
     public event Action<AppsChange>? Changed;
 
@@ -60,7 +66,7 @@ public sealed class AllowedApps
             if (choice.Icon is { } icon) File.WriteAllBytes(IconPath(app.Id), icon.Content);
             after.Add(app);
         }
-        _file.Save(new AppsFile(1, after));
+        _file.Save(new AppsFile(AppsFile.CurrentVersion, after));
         All = after;
         _icons = ReadIcons();
 

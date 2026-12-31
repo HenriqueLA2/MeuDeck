@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using MeuDeck.Core.Logging;
+using MeuDeck.Core.Network;
 using MeuDeck.Core.Security;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -87,9 +88,9 @@ public sealed class SecurityTests
         const int rounds = 3000;
         const int attackers = 4;
         await using var test = new TestRuntime();
-        var store = new SecurityStore(
-            Path.Combine(test.Folder, "disputa.json"), new ReversingProtector(), NullLogger<SecurityStore>.Instance);
-        var devices = new DeviceRegistry(store, test.Time);
+        using var store = new SecurityStore(
+            Path.Combine(test.Folder, "disputa.json"), new ReversingProtector(), test.Time, NullLogger<SecurityStore>.Instance);
+        var devices = new DeviceRegistry(store, test.Runtime.Routes, test.Time, _ => false);
         var wrong = WrongPin(store.Pin);
         PairingService pairing = null!;
         var evaluatedTooMany = 0;
@@ -189,6 +190,85 @@ public sealed class SecurityTests
         Assert.Equal("Celular", test.Runtime.Devices.Register(" \n\t ").Device.Name);
         Assert.Equal("linha1linha2", test.Runtime.Devices.Register("linha1\r\nlinha2").Device.Name);
         Assert.Equal(60, test.Runtime.Devices.Register(new string('a', 500)).Device.Name.Length);
+        // Invertido, "Celular do gpj.exe" apareceria como "Celular do exe.jpg" na janela e nos avisos do PC.
+        Assert.Equal("Celular do gpj.exe", test.Runtime.Devices.Register("Celular do \u202Egpj.exe\u200B").Device.Name);
+        Assert.Equal("Celular", test.Runtime.Devices.Register("\u200B\u200D\u2066").Device.Name);
+        Assert.Equal("Família 👨‍👩‍👧", test.Runtime.Devices.Register("Família 👨‍👩‍👧").Device.Name);
+    }
+
+    /// <summary>O disco cheio não pode deixar um celular removido com acesso, nem um novo do lado de fora.</summary>
+    [Fact]
+    public async Task Disco_cheio_nao_impede_remover_nem_autorizar_e_a_gravacao_acontece_depois()
+    {
+        await using var first = new TestRuntime();
+        var devices = first.Runtime.Devices;
+        var (old, oldToken) = devices.Register("Antigo");
+        string newToken;
+        using (BlockWriting(first.Folder))
+        {
+            devices.Revoke(old.Id);
+            (_, newToken) = devices.Register("Novo");
+            devices.MarkSeen(devices.Devices[0].Id, route: null);
+
+            Assert.Null(devices.Authenticate(oldToken));
+            Assert.NotNull(devices.Authenticate(newToken));
+            Assert.Single(first.Notifier.Messages, message => message.Contains("disco"));
+        }
+        first.Time.Advance(TimeSpan.FromSeconds(31));
+
+        await using var second = new TestRuntime(first.Folder);
+        Assert.Null(second.Runtime.Devices.Authenticate(oldToken));
+        Assert.NotNull(second.Runtime.Devices.Authenticate(newToken));
+    }
+
+    [Fact]
+    public async Task Celular_novo_nao_toma_o_lugar_de_quem_esta_conectado()
+    {
+        await using var test = new TestRuntime();
+        var connected = "";
+        using var store = new SecurityStore(
+            Path.Combine(test.Folder, "lista.json"), new ReversingProtector(), test.Time, NullLogger<SecurityStore>.Instance);
+        var devices = new DeviceRegistry(store, test.Runtime.Routes, test.Time, id => id == connected);
+        List<string> revoked = [];
+        devices.Revoked += revoked.Add;
+
+        connected = devices.Register("Do dono").Device.Id; // conectado há tempo: é o visto por último há mais tempo
+        test.Time.Advance(TimeSpan.FromMinutes(1));
+        var forgotten = devices.Register("Esquecido").Device.Id;
+        for (var i = 0; i < 19; i++)
+        {
+            test.Time.Advance(TimeSpan.FromMinutes(1));
+            devices.Register($"Visita {i}");
+        }
+        Assert.Equal(20, devices.Devices.Count);
+        Assert.Contains(devices.Devices, device => device.Id == connected);
+        // Quem sai da lista perde o acesso como qualquer removido, em vez de continuar conectado sem aparecer.
+        Assert.Equal([forgotten], revoked);
+    }
+
+    [Fact]
+    public async Task Convite_para_usar_uma_rede_aparece_uma_vez_so_mesmo_reabrindo()
+    {
+        await using var first = new TestRuntime();
+        var cafe = new LanNetwork("cafe", "Café");
+        Assert.True(first.Runtime.Networks.ShouldAskAbout(cafe));
+        Assert.False(first.Runtime.Networks.ShouldAskAbout(cafe));
+        await using var second = new TestRuntime(first.Folder);
+        Assert.False(second.Runtime.Networks.ShouldAskAbout(cafe));
+        Assert.True(second.Runtime.Networks.ShouldAskAbout(new LanNetwork("trabalho", "Trabalho")));
+    }
+
+    /// <summary>Uma pasta no lugar do arquivo temporário faz toda gravação falhar, como em um disco cheio.</summary>
+    private static Unblocker BlockWriting(string folder)
+    {
+        var obstacle = Path.Combine(folder, "security.json.tmp");
+        Directory.CreateDirectory(obstacle);
+        return new Unblocker(obstacle);
+    }
+
+    private sealed record Unblocker(string Folder) : IDisposable
+    {
+        public void Dispose() => Directory.Delete(Folder);
     }
 
     private static string WrongPin(string pin) => pin == "000000" ? "000001" : "000000";

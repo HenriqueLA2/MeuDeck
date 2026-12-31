@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using MeuDeck.App.Platform;
+using MeuDeck.Core;
 using MeuDeck.Core.Apps;
 
 namespace MeuDeck.App;
@@ -14,7 +15,7 @@ internal sealed class AppsForm : Form
     private const int IconGap = 7;
     private const int IconsPerUpdate = 12;
 
-    private readonly AllowedApps _allowed;
+    private readonly DeckRuntime _runtime;
     private readonly DesktopApps _desktop;
     private readonly CancellationTokenSource _closed = new();
     private readonly List<Entry> _entries = [];
@@ -30,9 +31,9 @@ internal sealed class AppsForm : Form
     private readonly Button _save = CreateButton("Salvar");
     private bool _isFilling;
 
-    private AppsForm(AllowedApps allowed, DesktopApps desktop, Icon icon)
+    private AppsForm(DeckRuntime runtime, DesktopApps desktop, Icon icon)
     {
-        (_allowed, _desktop) = (allowed, desktop);
+        (_runtime, _desktop) = (runtime, desktop);
         AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
         AutoSize = true;
@@ -79,11 +80,14 @@ internal sealed class AppsForm : Form
         _search.TextChanged += (_, _) => Fill();
         _list.ItemChecked += (_, e) => OnChecked(e.Item);
         _add.Click += (_, _) => AddProgram();
-        _save.Click += async (_, _) => await SaveAsync();
+        // Depois do clique: a pergunta aqui dentro travaria um leitor de tela até ser respondida.
+        _save.Click += (_, _) => BeginInvoke(async () => await SaveAsync());
     }
 
-    public static void Open(AllowedApps allowed, DesktopApps desktop, Icon icon) =>
-        SingleDialog.Show(() => new AppsForm(allowed, desktop, icon));
+    private AllowedApps Allowed => _runtime.Apps;
+
+    public static void Open(DeckRuntime runtime, DesktopApps desktop, Icon icon) =>
+        SingleDialog.Show(() => new AppsForm(runtime, desktop, icon));
 
     /// <summary>Com a tela muito ampliada, a lista encolhe para os botões continuarem à vista.</summary>
     protected override void OnLoad(EventArgs e)
@@ -134,7 +138,7 @@ internal sealed class AppsForm : Form
     /// <summary>Os já permitidos vêm primeiro, inclusive os que não estão no Menu Iniciar.</summary>
     private void AddEntries(IReadOnlyList<InstalledApp> installed)
     {
-        _entries.AddRange(_allowed.All.Select(app => new Entry(app.Name, app.Target) { IsChecked = true }));
+        _entries.AddRange(Allowed.All.Select(app => new Entry(app.Name, app.Target) { IsChecked = true }));
         var known = _entries.Select(entry => entry.Target).ToHashSet(StringComparer.OrdinalIgnoreCase);
         _entries.AddRange(installed
             .Where(app => known.Add(app.Target))
@@ -226,18 +230,45 @@ internal sealed class AppsForm : Form
         foreach (ListViewItem item in _list.Items) item.ImageIndex = ((Entry)item.Tag!).ImageIndex;
     }
 
+    /// <summary>
+    /// Tirar um aplicativo leva junto as teclas que a pessoa arrumou no celular. Na lista, um clique em qualquer
+    /// parte da linha desmarca, então vale perguntar.
+    /// </summary>
+    private bool ConfirmRemoval()
+    {
+        var kept = _entries.Where(entry => entry.IsChecked).Select(entry => entry.Target).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var leaving = Allowed.All.Where(app => !kept.Contains(app.Target) && _runtime.Config.Current.ButtonsOf(app.Id).Any())
+            .Select(app => app.Name).ToList();
+        if (leaving.Count == 0) return true;
+
+        var names = leaving.Count switch
+        {
+            1 => leaving[0],
+            <= 3 => $"{string.Join(", ", leaving.SkipLast(1))} e {leaving[^1]}",
+            _ => $"{leaving.Count} aplicativos",
+        };
+        return Question.Confirm(this, $"Tirar {names} do painel?",
+            "As teclas somem do celular. Se foi sem querer, marque de novo em seguida, e elas voltam como estavam.", "Tirar");
+    }
+
     private async Task SaveAsync()
     {
+        if (!ConfirmRemoval()) return;
         Enabled = false;
         UseWaitCursor = true;
         try
         {
             // Quem já estava na lista mantém o ícone que tem.
-            var known = _allowed.All.Select(app => app.Target).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var known = Allowed.All.Select(app => app.Target).ToHashSet(StringComparer.OrdinalIgnoreCase);
             List<Entry> chosen = [.. _entries.Where(entry => entry.IsChecked)];
-            _allowed.Choose(await StaThread.Run(() => chosen.ConvertAll(entry => new AppChoice(
+            Allowed.Choose(await StaThread.Run(() => chosen.ConvertAll(entry => new AppChoice(
                 entry.Name, entry.Target, known.Contains(entry.Target) ? null : AppIcons.ReadForPanel(entry.Target)))));
             DialogResult = DialogResult.OK;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show(this, "Não deu para guardar a lista. Veja se o disco do PC está cheio e tente de novo.",
+                "MeuDeck", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
         finally
         {

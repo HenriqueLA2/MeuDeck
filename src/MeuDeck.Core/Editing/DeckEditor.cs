@@ -47,7 +47,7 @@ public sealed class DeckEditor(ConfigStore config, ActionCatalog catalog, ILogge
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 logger.LogError(ex, "Não foi possível guardar uma mudança no painel.");
-                return new EditResult(false, "O PC não conseguiu guardar a mudança. Tente de novo.");
+                return new EditResult(false, "O PC não conseguiu guardar a mudança. Veja se o disco dele está cheio.");
             }
         }
     }
@@ -170,15 +170,7 @@ public sealed class DeckEditor(ConfigStore config, ActionCatalog catalog, ILogge
         return button with { Name = CleanName(name, offer?.Name ?? button.Name), Icon = icon, Color = color.ToLowerInvariant() };
     }
 
-    /// <summary>Uma linha só, sem caracteres invisíveis: o nome também aparece no PC e no registro.</summary>
-    private static string CleanName(string name, string whenEmpty)
-    {
-        var clean = string.Concat(name.Where(letter => !char.IsControl(letter))).Trim();
-        if (clean.Length == 0) return whenEmpty;
-        if (clean.Length <= MaxNameLength) return clean;
-        // Cortar no meio de um emoji deixaria um caractere quebrado no fim.
-        return clean[..(char.IsHighSurrogate(clean[MaxNameLength - 1]) ? MaxNameLength - 1 : MaxNameLength)].TrimEnd();
-    }
+    private static string CleanName(string name, string whenEmpty) => CleanText.OneLine(name, MaxNameLength) ?? whenEmpty;
 
     /// <summary>O painel tem a lista de desenhos; aqui basta garantir que é o nome de um.</summary>
     private static bool IsIconName(string text) =>

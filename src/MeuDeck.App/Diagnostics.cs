@@ -29,7 +29,9 @@ internal static class Diagnostics
             .AppendLine()
             .AppendLine("Registro:");
         foreach (var line in runtime.RecentLogLines) text.AppendLine(line);
-        return text.ToString();
+        // O caminho dos arquivos costuma ter o nome da pessoa, e este texto vai para um pedido de ajuda público.
+        return text.ToString().Replace(
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "%UserProfile%", StringComparison.OrdinalIgnoreCase);
     }
 
     private static string JoinOrNone(IEnumerable<string> items) => string.Join("; ", items.DefaultIfEmpty("nenhum"));

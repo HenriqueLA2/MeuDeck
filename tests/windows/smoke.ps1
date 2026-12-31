@@ -21,6 +21,7 @@ Add-Type -Namespace Win32 -Name User -MemberDefinition @'
 [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
 [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
 [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int x, int y, uint data, UIntPtr extra);
+[DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr first, IntPtr second);
 '@
 
 if (-not $env:CI) { throw 'Este teste altera o firewall, o OBS e o %AppData%. Rode só em uma máquina descartável, com CI=true.' }
@@ -31,6 +32,7 @@ $Output = (New-Item -ItemType Directory -Force $Output).FullName
 $ruleName = 'MeuDeck (painel no celular)'
 $data = Join-Path $env:APPDATA 'MeuDeck'
 $obsPassword = 'senha-de-teste'
+$busy = $null
 
 function Assert($condition, $message) {
     if (-not $condition) { throw "FALHOU: $message" }
@@ -78,6 +80,17 @@ function Invoke-InWindow($name, $title = 'MeuDeck') {
     $target = $element.FindFirst(
         'Subtree', (New-Condition ([Windows.Automation.AutomationElement]::IsInvokePatternAvailableProperty) $true))
     $target.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+}
+
+# A pergunta que o app faz antes de tirar algo que a pessoa montou ou autorizou.
+function Confirm-Question($answer) {
+    $isAnswer = [Windows.Automation.AndCondition]::new(
+        (New-Condition ([Windows.Automation.AutomationElement]::NameProperty) $answer),
+        (New-Condition ([Windows.Automation.AutomationElement]::ControlTypeProperty) ([Windows.Automation.ControlType]::Button)))
+    Wait-Until { (Find-Window 'MeuDeck').FindFirst('Descendants', $isAnswer) } "a pergunta com o botão `"$answer`" aparecer"
+    Save-Screen "pergunta-$answer"
+    (Find-Window 'MeuDeck').FindFirst('Descendants', $isAnswer).GetCurrentPattern(
+        [Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
 
 function Get-Front { [Win32.User]::GetForegroundWindow() }
@@ -236,7 +249,7 @@ try {
 
     # ---------- aplicativos ----------
     $picker = 'Escolher aplicativos'
-    function Set-Apps($names) {
+    function Set-Apps($names, [switch] $Removing) {
         Invoke-InWindow $picker
         Wait-Until { ($save = Find-InWindow 'Salvar' $picker) -and $save.Current.IsEnabled } 'a lista de aplicativos aparecer'
         foreach ($name in $names) {
@@ -246,6 +259,7 @@ try {
         }
         Save-Screen "aplicativos-$($names.Count)"
         Invoke-InWindow 'Salvar' $picker
+        if ($Removing) { Confirm-Question 'Tirar' }
         Wait-Until { -not (Find-Window $picker) } 'a janela de aplicativos fechar'
     }
     # O papel do celular, sem navegador.
@@ -280,8 +294,12 @@ try {
     Assert (@(Get-Process notepad).Count -eq 1) 'o aplicativo não é aberto duas vezes'
     Get-Process notepad, charmap | Stop-Process
 
+    $before = Get-Content "$data/config.json" -Raw
+    Set-Apps @('Notepad') -Removing
+    Assert ((Get-Content "$data/config.json" -Raw) -notmatch 'Notepad') 'desmarcar o aplicativo retira a tecla, depois de perguntar'
     Set-Apps @('Notepad')
-    Assert ((Get-Content "$data/config.json" -Raw) -notmatch 'Notepad') 'desmarcar o aplicativo retira a tecla'
+    $names = { param($json) @(($json | ConvertFrom-Json).pages.buttons | ForEach-Object { "$($_.id) $($_.name)" }) -join ', ' }
+    Assert ((& $names (Get-Content "$data/config.json" -Raw)) -eq (& $names $before)) 'marcar de novo devolve a tecla ao mesmo lugar'
 
     $commands = @(Get-Content "$Output/Spotify.txt") -join ' '
     Assert ($commands -eq 'Next Pause Play Previous') "o Spotify recebeu cada comando uma vez ($commands)"
@@ -306,13 +324,61 @@ try {
 
     # ---------- retirada da permissão ----------
     Invoke-InWindow "Remover $($connection.Name)"
+    Confirm-Question 'Remover'
     Wait-Reach '127.0.0.1' 'o servidor fechar para a rede'
     Assert $true 'remover a rede fecha o servidor na hora'
+
+    # ---------- desligar o PC ----------
+    # As duas mensagens que o Windows manda a cada programa. Aqui, ninguém o mata em seguida: ele sai sozinho.
+    $window = [IntPtr](Find-Window 'MeuDeck').Current.NativeWindowHandle
+    $canEnd = [Win32.User]::SendMessage($window, 0x11, 0, 0)
+    [Win32.User]::SendMessage($window, 0x16, 1, 0) | Out-Null
+    Wait-Until { -not (Get-Process MeuDeck -ErrorAction Ignore) } "o app fechar com o Windows (janela $window, resposta $canEnd)" 10
+    Assert ($canEnd -eq 1 -and (Read-Log).TrimEnd() -match 'Servidor desligado\.$') 'ao desligar o PC, o app se despede dos celulares antes de sair'
+
+    # ---------- rede que a pessoa ainda não permitiu, com o app abrindo sozinho ----------
+    Start-Process $Exe -ArgumentList '--startup'
+    Wait-Until { (Get-Content "$data/security.json" -Raw | ConvertFrom-Json).PSObject.Properties['askedNetworks'] } 'o app avisar sobre a rede'
+    $sent = {
+        $file = Get-Item "$env:LOCALAPPDATA/Microsoft/Windows/Notifications/wpndatabase.db*" | ForEach-Object {
+            $stream = [IO.File]::Open($_.FullName, 'Open', 'Read', 'ReadWrite,Delete')
+            $copy = [IO.MemoryStream]::new(); $stream.CopyTo($copy); $stream.Dispose()
+            [Text.Encoding]::UTF8.GetString($copy.ToArray()) + [Text.Encoding]::Unicode.GetString($copy.ToArray())
+        }
+        ($file -join '').Contains('parado nesta rede')
+    }
+    Wait-Until $sent 'o aviso chegar ao Windows'
+    Assert (-not (Find-Window 'MeuDeck')) 'com a janela fechada, o Windows avisa que falta permitir a rede'
+    Get-Process MeuDeck | Stop-Process
+    Wait-Until { -not (Get-Process MeuDeck -ErrorAction Ignore) } 'o app fechar'
+
+    # ---------- arquivos em uso ou de outra versão ----------
+    $panel = Get-Content "$data/config.json" -Raw
+    $busy = [IO.File]::Open("$data/config.json", 'Open', 'ReadWrite', 'None') # como um antivírus lendo tudo ao ligar o PC
+    Start-Process $Exe
+    Start-Sleep 2
+    $busy.Dispose()
+    Wait-Until { Find-Window 'MeuDeck' } 'o app abrir depois que o arquivo foi liberado'
+    Assert ((Get-Content "$data/config.json" -Raw) -eq $panel) 'um arquivo em uso ao abrir não custa nada do painel'
+    Get-Process MeuDeck | Stop-Process
+    Wait-Until { -not (Get-Process MeuDeck -ErrorAction Ignore) } 'o app fechar'
+
+    $newer = '{ "version": 99, "pages": [] }'
+    Set-Content "$data/config.json" $newer -NoNewline
+    $startup = Get-Startup
+    Start-Process $Exe
+    Wait-Until { Find-Window 'MeuDeck' } 'o app explicar que o painel é de uma versão mais nova'
+    Start-Sleep 1
+    Save-Screen 'versao-mais-nova'
+    (Get-Process MeuDeck).CloseMainWindow() | Out-Null
+    Wait-Until { -not (Get-Process MeuDeck -ErrorAction Ignore) } 'o app sair'
+    Assert ((Get-Content "$data/config.json" -Raw) -eq $newer -and (Get-Startup) -eq $startup) 'uma versão antiga não toca no painel de uma mais nova'
 
     Assert (-not (Test-Path "$data/logs/falhas.txt")) 'nenhuma falha registrada pelo app'
 }
 finally {
     Save-Screen 'fim'
+    if ($busy) { $busy.Dispose() }
     Get-Process MeuDeck, Spotify, Navegador, obs64, notepad, charmap -ErrorAction Ignore | Stop-Process
     Copy-Item "$data/logs" $Output -Recurse -ErrorAction Ignore
     Get-Rules | Remove-NetFirewallRule

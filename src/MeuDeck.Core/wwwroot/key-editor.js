@@ -46,6 +46,7 @@ export class KeyEditor {
 
   async create(page) {
     if (!await this.#load()) return;
+    this.#draft = null; // a tecla editada antes desta também conta para saber onde é o fim da página
     this.#draft = { id: null, page, index: this.#othersIn(page).length, offer: null };
     this.#showActions();
   }

@@ -22,7 +22,7 @@ public sealed class LanMonitor : IDisposable
         (_discover, _permissions, _logger) = (discover, permissions, logger);
         _addresses = Discover();
         // Uma troca de rede gera vários avisos seguidos; espera assentar antes de reagir.
-        _settle = new Timer(_ => Refresh());
+        _settle = new Timer(_ => RefreshSafely());
         NetworkChange.NetworkAddressChanged += OnNetworkChanged;
     }
 
@@ -54,6 +54,19 @@ public sealed class LanMonitor : IDisposable
         catch (ObjectDisposedException)
         {
             // Um último aviso do sistema chegou enquanto o app fechava.
+        }
+    }
+
+    /// <summary>Ninguém espera por esta releitura: uma exceção aqui derrubaria o app.</summary>
+    private void RefreshSafely()
+    {
+        try
+        {
+            Refresh();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Falha ao reagir a uma mudança de rede.");
         }
     }
 

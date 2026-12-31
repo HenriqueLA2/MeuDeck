@@ -12,6 +12,7 @@ const OFFLINE_TEXT = {
   'no-wifi': 'O celular está sem Wi-Fi.',
   'mobile-data': 'O celular está nos dados móveis. Conecte ao Wi-Fi de casa.',
   'pc-closed': 'O MeuDeck foi fechado no PC.',
+  permission: 'O Chrome esqueceu a sua confirmação.',
 };
 
 /**
@@ -31,19 +32,23 @@ export class Deck {
   #options;
   #pages;
   #drag;
+  #offlineSince = null;
   #helpTimer = null;
   #toastTimer = null;
   #lamp = h('span', { class: 'lamp' });
   #status = h('p', { class: 'status', role: 'status' });
+  #help = h('button', { class: 'help', type: 'button', hidden: true });
   #toast = h('div', { class: 'toast', role: 'alert' });
+  #notice = h('div', { class: 'notice', role: 'status', hidden: true });
   #fullscreen = h('button', { class: 'command', type: 'button' });
 
   /**
    * @param press Aciona uma tecla no PC. Devolve { ok, message }.
    * @param edit Pede uma mudança no painel. Devolve { ok, message, id }.
    * @param open Telas da edição: key(tecla, página), newKey(página), page(página) e newPage().
+   * @param onHelp A pessoa quer saber por que não conecta.
    */
-  constructor({ press, edit, open, onToggleFullscreen, onOpenSettings }) {
+  constructor({ press, edit, open, onHelp, onToggleFullscreen, onOpenSettings }) {
     this.#options = { press, edit, open };
     this.#pages = new Pages({
       onAddKey: (page) => {
@@ -53,15 +58,16 @@ export class Deck {
       onEditPage: (id) => open.page(id),
       onAddPage: () => open.newPage(),
     });
+    this.#help.addEventListener('click', onHelp);
     this.#fullscreen.addEventListener('click', onToggleFullscreen);
     this.setFullscreen(false);
 
     const trash = h('div', { class: 'trash' }, icon('trash'), h('span', {}, 'Solte aqui para excluir'));
     this.element = h('main', { class: 'deck', 'data-light': 'off' },
-      h('div', { class: 'area' }, this.#pages.strip, this.#toast),
+      h('div', { class: 'area' }, this.#pages.strip, this.#notice, this.#toast),
       this.#pages.tabs,
       h('footer', { class: 'bar' },
-        this.#lamp, this.#status, this.#fullscreen,
+        this.#lamp, this.#status, this.#help, this.#fullscreen,
         h('button', { class: 'command', type: 'button', 'aria-label': 'Ajustes', onclick: onOpenSettings }, icon('settings'))),
       h('footer', { class: 'bar edit-bar' },
         h('p', {}, 'Toque para mudar. Segure para arrastar.'),
@@ -118,24 +124,31 @@ export class Deck {
   }
 
   setConnection({ state, reason, pcName }) {
-    clearTimeout(this.#helpTimer);
     this.element.dataset.light = state === 'online' ? 'on' : 'off';
     this.#lamp.dataset.state = state;
     this.#pcName = state === 'online' ? pcName : null;
+    this.#offlineSince = state === 'online' ? null : this.#offlineSince ?? Date.now();
+    this.#offerHelp(state === 'offline' ? reason : null);
     if (state === 'online') {
       this.#showOnlineStatus();
       return;
     }
     this.#toast.removeAttribute('data-visible');
-    if (state === 'connecting') {
-      this.#status.textContent = `Conectando a ${pcName || 'seu PC'}`;
-      return;
-    }
-    this.#status.textContent = OFFLINE_TEXT[reason] ?? `Sem conexão com ${pcName || 'o PC'}. Tentando de novo.`;
-    if (reason !== 'unreachable') return;
-    this.#helpTimer = setTimeout(() => {
-      this.#status.textContent = `Sem conexão com ${pcName || 'o PC'}. Ele está ligado e na mesma rede?`;
-    }, HELP_AFTER);
+    this.showNotice(null);
+    this.#status.textContent = state === 'connecting'
+      ? `Conectando a ${pcName || 'seu PC'}`
+      : OFFLINE_TEXT[reason] ?? `Sem conexão com ${pcName || 'o PC'}.`;
+  }
+
+  /** Um recado que fica até a pessoa resolver ou dispensar. Sem ele, some. */
+  showNotice(notice) {
+    this.#notice.hidden = !notice;
+    if (!notice) return;
+    const close = (then) => () => { this.showNotice(null); then(); };
+    this.#notice.replaceChildren(
+      h('p', {}, notice.text),
+      h('button', { class: 'button', type: 'button', onclick: close(notice.run) }, notice.label),
+      h('button', { class: 'command', type: 'button', 'aria-label': 'Agora não', onclick: close(notice.onDismiss) }, icon('close')));
   }
 
   setFullscreen(active) {
@@ -195,6 +208,21 @@ export class Deck {
     this.#toast.dataset.kind = kind;
     this.#toast.setAttribute('data-visible', '');
     this.#toastTimer = setTimeout(hide, action ? UNDO_TIME : TOAST_TIME);
+  }
+
+  /**
+   * Se o Chrome recusou o PC, a saída é conhecida e aparece na hora. Nos outros casos, só depois de um tempo:
+   * quase sempre o painel reconecta antes de alguém precisar de ajuda.
+   */
+  #offerHelp(reason) {
+    clearTimeout(this.#helpTimer);
+    const isKnown = reason === 'permission';
+    const label = isKnown ? 'Reconectar' : 'O que fazer?';
+    this.#help.replaceChildren(icon('help'), h('span', {}, label));
+    this.#help.setAttribute('aria-label', label);
+    this.#help.hidden = !isKnown;
+    if (reason !== 'unreachable' && reason !== 'pc-closed') return;
+    this.#helpTimer = setTimeout(() => { this.#help.hidden = false; }, HELP_AFTER - (Date.now() - this.#offlineSince));
   }
 
   #offerUndo(text, id) {

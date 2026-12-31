@@ -18,6 +18,7 @@ internal sealed class DeckClient(
     private readonly CancellationTokenSource _stop = CancellationTokenSource.CreateLinkedTokenSource(aborted);
     // Um WebSocket só aceita um envio por vez, então tudo o que sai passa por esta fila.
     private readonly Channel<Outgoing> _outbox = Channel.CreateBounded<Outgoing>(MaxPendingMessages);
+    private volatile bool _isClosing;
 
     public PairedDevice Device => device;
 
@@ -34,9 +35,15 @@ internal sealed class DeckClient(
         if (!_outbox.Writer.TryWrite(new Outgoing(payload, null, null))) Abort();
     }
 
+    /// <summary>
+    /// Encerra a conexão. A partir daqui, nada que o celular mandar é obedecido, mesmo que ele não leia a despedida
+    /// e segure a conexão aberta de propósito.
+    /// </summary>
     public void Close(WebSocketCloseStatus status, string reason)
     {
-        if (!_outbox.Writer.TryWrite(new Outgoing(null, status, reason))) Abort();
+        _isClosing = true;
+        if (_outbox.Writer.TryWrite(new Outgoing(null, status, reason))) Abort(after: CloseTimeout);
+        else Abort();
     }
 
     public async Task RunAsync(Action<ClientMessage> onMessage)
@@ -59,11 +66,12 @@ internal sealed class DeckClient(
 
     public void Dispose() => _stop.Dispose();
 
-    private void Abort()
+    private void Abort(TimeSpan? after = null)
     {
         try
         {
-            _stop.Cancel();
+            if (after is { } delay) _stop.CancelAfter(delay);
+            else _stop.Cancel();
         }
         catch (ObjectDisposedException)
         {
@@ -95,7 +103,7 @@ internal sealed class DeckClient(
             }
             while (!part.EndOfMessage);
 
-            if (Parse(buffer.AsSpan(0, length)) is { } message) onMessage(message);
+            if (!_isClosing && Parse(buffer.AsSpan(0, length)) is { } message) onMessage(message);
         }
     }
 
@@ -112,7 +120,6 @@ internal sealed class DeckClient(
                 }
                 if (socket.State is WebSocketState.Open or WebSocketState.CloseReceived)
                     await socket.CloseOutputAsync(item.CloseStatus!.Value, item.Reason, _stop.Token);
-                _stop.CancelAfter(CloseTimeout);
                 return;
             }
         }

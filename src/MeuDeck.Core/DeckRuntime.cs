@@ -11,6 +11,7 @@ using MeuDeck.Core.Security;
 using MeuDeck.Core.Server;
 using MeuDeck.Core.Spotify;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace MeuDeck.Core;
 
@@ -33,6 +34,9 @@ public sealed record DeckRuntimeOptions
 
     public required Func<ILoggerFactory, IDesktopApps> CreateDesktopApps { get; init; }
 
+    /// <summary>Quanto esperar pela porta de sempre antes de mudar para outra, o que obriga a ler o QR code de novo.</summary>
+    public TimeSpan PortPatience { get; init; } = TimeSpan.FromSeconds(6);
+
     /// <summary>De quanto em quanto tempo ver quais aplicativos estão abertos.</summary>
     public TimeSpan OpenAppsInterval { get; init; } = TimeSpan.FromSeconds(2);
 
@@ -49,10 +53,14 @@ public sealed record DeckRuntimeOptions
 /// <summary>Monta e liga as peças do MeuDeck. É o ponto de entrada do app da bandeja.</summary>
 public sealed class DeckRuntime : IAsyncDisposable
 {
+    private const string DiskProblem = "O disco do PC pode estar cheio. Libere espaço, e o MeuDeck guarda sozinho o que falta.";
+
     private readonly FileLoggerProvider _log;
     private readonly ILoggerFactory _loggers;
+    private readonly SecurityStore _security;
     private readonly OpenApps _openApps;
 
+    /// <exception cref="DataFileException">Um arquivo não pode ser usado agora. A mensagem é para a pessoa.</exception>
     public DeckRuntime(DeckRuntimeOptions options)
     {
         var folder = DataFolder = options.DataFolder;
@@ -64,23 +72,36 @@ public sealed class DeckRuntime : IAsyncDisposable
             options.ConfigureLogging?.Invoke(logging);
         });
 
-        Config = new ConfigStore(Path.Combine(folder, "config.json"), _loggers.CreateLogger<ConfigStore>());
-        var security = new SecurityStore(
-            Path.Combine(folder, "security.json"), options.Protector, _loggers.CreateLogger<SecurityStore>());
-        Devices = new DeviceRegistry(security, options.Time);
-        Pairing = new PairingService(security, Devices, options.Time, _loggers.CreateLogger<PairingService>());
-
-        Networks = new NetworkPermissions(security);
+        try
+        {
+            Config = new ConfigStore(ConfigPath(folder), _loggers.CreateLogger<ConfigStore>());
+            _security = new SecurityStore(SecurityPath(folder), options.Protector, options.Time, _loggers.CreateLogger<SecurityStore>());
+            Apps = new AllowedApps(folder, _loggers.CreateLogger<AllowedApps>());
+        }
+        catch (DataFileException)
+        {
+            _security?.Dispose();
+            _loggers.Dispose();
+            _log.Dispose();
+            throw;
+        }
+        OpeningProblems =
+        [
+            .. new[] { Config.Loss, _security.Loss, Apps.Loss, _security.IsSaved ? null : DiskProblem }.OfType<string>(),
+        ];
+        Networks = new NetworkPermissions(_security);
         Lan = new LanMonitor(options.DiscoverAddresses, Networks, _loggers.CreateLogger<LanMonitor>());
+        Routes = new PhoneRoutes(Lan, _security);
+        Devices = new DeviceRegistry(_security, Routes, options.Time, id => Hub!.IsConnected(id));
+        Pairing = new PairingService(_security, Devices, options.Time, _loggers.CreateLogger<PairingService>());
         Certificates = new CertificateManager(
             Path.Combine(folder, "certificates"), MachineName, options.Protector, options.Time,
             _loggers.CreateLogger<CertificateManager>());
         Spotify = options.CreateSpotifyPlayer(_loggers);
-        ObsConfiguration = new ObsConfiguration(security, options.ReadObsSettings);
+        ObsConfiguration = new ObsConfiguration(_security, options.ReadObsSettings);
         Obs = new ObsStudio(ObsConfiguration.Read, options.ObsRetryDelay, _loggers.CreateLogger<ObsStudio>());
         ObsConfiguration.Changed += Obs.Reconnect;
         _ = new SceneButtons(Obs, Config, _loggers.CreateLogger<SceneButtons>());
-        Apps = new AllowedApps(folder, _loggers.CreateLogger<AllowedApps>());
         var desktop = options.CreateDesktopApps(_loggers);
         _openApps = new OpenApps(
             Apps, desktop, () => Hub!.Phones.Count > 0, options.OpenAppsInterval, _loggers.CreateLogger<OpenApps>());
@@ -98,18 +119,19 @@ public sealed class DeckRuntime : IAsyncDisposable
         Hub = new DeckHub(MachineName, Config, Live, Devices, Actions, Editor, options.Time, _loggers.CreateLogger<DeckHub>());
 
         var hosts = new HostPolicy(Lan);
-        var endpoints = new PanelEndpoints(MachineName, new PanelFiles(), hosts, Pairing, Devices, Certificates, FindImage, Hub);
+        var endpoints = new PanelEndpoints(MachineName, new PanelFiles(), hosts, Pairing, Devices, Routes, Certificates, FindImage, Hub);
         Server = new DeckServer(
-            security, Lan, Certificates, Hub, endpoints,
-            new ConnectionGate(Lan, hosts, _loggers.CreateLogger<ConnectionGate>()), _loggers);
+            _security, Certificates, Hub, endpoints,
+            new ConnectionGate(Lan, hosts, _loggers.CreateLogger<ConnectionGate>()), options.PortPatience, _loggers);
 
-        Lan.Changed += () => Certificates.TryCover(Lan.Addresses.Select(address => address.Address));
+        _security.SaveFailed += () => options.Notifier.Notify("O MeuDeck não conseguiu gravar", DiskProblem);
         Config.Changed += _ => Hub.BroadcastLayout();
         Live.Changed += Hub.BroadcastLiveState;
         Devices.Revoked += Hub.Disconnect;
+        var appButtons = new AppButtons();
         Apps.Changed += change =>
         {
-            Config.Update(config => AppButtons.Apply(config, change));
+            Config.Update(config => appButtons.Apply(config, change));
             Task.Run(_openApps.Refresh);
         };
         Hub.PhonesChanged += () => Task.Run(_openApps.Refresh); // quem acabou de conectar já vê a situação atual
@@ -118,9 +140,23 @@ public sealed class DeckRuntime : IAsyncDisposable
         _openApps.Start();
     }
 
+    /// <summary>
+    /// Confere se esta versão pode usar os dados da pasta, sem abrir nada. Serve para decidir antes de fechar o
+    /// MeuDeck que já está aberto: se este programa é antigo demais, é o outro que deve continuar.
+    /// </summary>
+    /// <exception cref="DataFileException">Não pode. A mensagem é para a pessoa.</exception>
+    public static void CheckData(string folder)
+    {
+        new JsonFile<DeckConfig>(ConfigPath(folder), DeckConfig.CurrentVersion, NullLogger.Instance).RefuseNewer();
+        SecurityStore.CheckData(SecurityPath(folder));
+    }
+
     public string DataFolder { get; }
 
     public string MachineName { get; }
+
+    /// <summary>O que deu errado ao abrir os arquivos, em frases para a pessoa. Quase sempre vazio.</summary>
+    public IReadOnlyList<string> OpeningProblems { get; }
 
     public ConfigStore Config { get; }
 
@@ -131,6 +167,9 @@ public sealed class DeckRuntime : IAsyncDisposable
     public NetworkPermissions Networks { get; }
 
     public LanMonitor Lan { get; }
+
+    /// <summary>Por qual endereço do PC cada celular chega.</summary>
+    public PhoneRoutes Routes { get; }
 
     public CertificateManager Certificates { get; }
 
@@ -161,6 +200,10 @@ public sealed class DeckRuntime : IAsyncDisposable
     /// <summary>Endereço que o celular deve abrir para um dos IPs do PC.</summary>
     public string UrlFor(LanAddress address) => $"https://{address.Address}:{Server.Port}";
 
+    private static string ConfigPath(string folder) => Path.Combine(folder, "config.json");
+
+    private static string SecurityPath(string folder) => Path.Combine(folder, "security.json");
+
     private PanelImage? FindImage(string id) =>
         Spotify.State.Cover is { } cover && cover.Id == id ? cover : Apps.FindIcon(id);
 
@@ -172,6 +215,7 @@ public sealed class DeckRuntime : IAsyncDisposable
         (Spotify as IDisposable)?.Dispose();
         Lan.Dispose();
         Certificates.Dispose();
+        _security.Dispose();
         _loggers.Dispose();
         _log.Dispose(); // a fábrica não fecha registros criados fora dela
     }

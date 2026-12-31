@@ -15,7 +15,8 @@ export class PinScreen {
   #lights = Array.from({ length: LENGTH }, () => h('span', { class: 'light' }));
   #message = h('p', { class: 'message', role: 'status' });
 
-  constructor({ pc, retryAfterSeconds }, { onSubmit, onPaired }) {
+  /** @param pin O PIN que veio no QR code, se veio. */
+  constructor({ pc, retryAfterSeconds }, { pin, onSubmit, onPaired }) {
     this.#onSubmit = onSubmit;
     this.#onPaired = onPaired;
     this.element = h('main', { class: 'pin' },
@@ -27,6 +28,10 @@ export class PinScreen {
       h('div', { class: 'keypad' }, KEYS.map((key) => this.#createKey(key))));
     addEventListener('keydown', this.#onKeyDown);
     if (retryAfterSeconds > 0) this.#lock(retryAfterSeconds);
+    else if (pin) {
+      this.#show(pin);
+      this.#submit({ isFromCode: true });
+    }
   }
 
   destroy() {
@@ -59,9 +64,9 @@ export class PinScreen {
     if (!this.#busy) this.#show(this.#digits.slice(0, -1));
   }
 
-  async #submit() {
+  async #submit({ isFromCode = false } = {}) {
     this.#busy = true;
-    this.#onSubmit();
+    if (!isFromCode) this.#onSubmit();
     const response = await sendPin(this.#digits);
     if (response?.status === 204) {
       this.#onPaired();
@@ -76,6 +81,8 @@ export class PinScreen {
     }
     const { attemptsLeft, retryAfterSeconds } = await response.json().catch(() => ({}));
     if (retryAfterSeconds) this.#lock(retryAfterSeconds);
+    else if (attemptsLeft === undefined) this.#say('O PC não conseguiu autorizar este celular. Tente de novo.');
+    else if (isFromCode) this.#say('Este QR code é antigo. Digite o PIN que aparece agora no PC.');
     else if (attemptsLeft === 1) this.#say('PIN incorreto. Mais um erro bloqueia novas tentativas.');
     else this.#say(`PIN incorreto. Restam ${attemptsLeft} tentativas.`);
   }

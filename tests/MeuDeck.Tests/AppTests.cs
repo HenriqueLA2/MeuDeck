@@ -44,6 +44,32 @@ public sealed class AppTests : IAsyncDisposable
         Assert.Empty(Directory.GetFiles(Path.Combine(_test.Folder, "icons")));
     }
 
+    /// <summary>Desmarcar por engano não pode custar o que a pessoa personalizou.</summary>
+    [Fact]
+    public void Marcar_de_novo_devolve_as_teclas_como_eram()
+    {
+        _test.Runtime.Apps.Choose([Browser, Chat]);
+        var chat = Find("Bate-papo");
+        _test.Runtime.Config.Update(config => config
+            .ChangeButtons(button => button.Id == chat.Id ? button with { Name = "Amigos", Color = "#e64980", Icon = "heart" } : button)
+            with { Pages = [.. config.ChangeButtons(b => b.Id == chat.Id ? null : b).Pages,
+                new DeckPage("conversa", "Conversa", [chat with { Name = "Amigos", Color = "#e64980", Icon = "heart" }, chat with { Id = "outra", Name = "Grupo" }])] });
+        var before = _test.Runtime.Config.Current;
+        var oldId = _test.Runtime.Apps.All.Single(app => app.Name == "Bate-papo").Id;
+
+        _test.Runtime.Apps.Choose([Browser]);
+        Assert.Empty(_test.Runtime.Config.Current.Pages[1].Buttons);
+        _test.Runtime.Apps.Choose([Browser, Chat with { Target = Chat.Target.ToUpperInvariant() }]);
+
+        Assert.Equal(Look(before), Look(_test.Runtime.Config.Current));
+        var newId = _test.Runtime.Apps.All.Single(app => app.Name == "Bate-papo").Id;
+        Assert.NotEqual(oldId, newId);
+        Assert.Equal(2, _test.Runtime.Config.Current.ButtonsOf(newId).Count());
+
+        static IEnumerable<string> Look(DeckConfig config) => config.Pages.SelectMany(page =>
+            page.Buttons.Select(button => $"{page.Name}: {button.Id} {button.Name} {button.Color} {button.Icon}"));
+    }
+
     [Fact]
     public void Botao_excluido_nao_volta_quando_outro_aplicativo_entra_na_lista()
     {

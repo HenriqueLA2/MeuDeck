@@ -2,6 +2,30 @@
 
 O que está escrito aqui para cada versão aparece na página dela em [Releases](https://github.com/HenriqueLA2/MeuDeck/releases). Cada parágrafo fica em uma linha só, porque lá as quebras de linha aparecem.
 
+## 1.1.0
+
+Reconectar ficou mais fácil, e o MeuDeck protege melhor o que você montou. Quem usa a 1.0.0 deve atualizar.
+
+**Mais fácil de usar**
+- O QR code já leva o PIN: aponte a câmera e o painel abre conectado.
+- Sem conexão, o painel diz o motivo certo e mostra o que fazer. Quando o Chrome esquece a sua confirmação, basta tocar em **Reconectar**.
+- O PC avisa quando entra em uma rede ainda não permitida ou quando o endereço dele muda, mesmo com a janela fechada.
+- Com o PC desligado, a tela do celular volta a apagar depois de cinco minutos.
+- Desmarcar um aplicativo pede confirmação, e marcar de novo devolve as teclas como estavam.
+- Ligar um cabo ou uma VPN no PC não derruba mais o celular que está no Wi-Fi.
+
+**Corrigido**
+- A partir da segunda, uma tecla nova entrava na penúltima posição da página.
+- Um arquivo em uso por outro programa na hora de abrir, como um antivírus, podia custar as últimas mudanças ou o painel inteiro.
+- Com o disco do PC cheio, nenhum celular conectava, e o PIN certo aparecia como errado.
+- Abrir por engano uma versão antiga podia apagar o painel feito em uma mais nova.
+
+**Mais seguro**
+- Um celular removido deixa de ser obedecido na mesma hora, mesmo que tente segurar a conexão.
+- Um aparelho só não consegue mais ocupar todas as conexões do painel.
+
+**Para atualizar:** no ícone da bandeja, clique em **Sair**, salve o `MeuDeck.exe` novo no lugar do antigo e abra. PIN, celulares e teclas continuam. **Para instalar** pela primeira vez, siga o [passo a passo](https://github.com/HenriqueLA2/MeuDeck#instalar).
+
 ## 1.0.0
 
 A primeira versão pública. O MeuDeck transforma um celular Android em um painel de botões que controla um PC com Windows 11 pelo Wi-Fi de casa.

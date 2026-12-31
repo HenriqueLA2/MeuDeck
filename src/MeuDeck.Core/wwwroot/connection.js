@@ -1,4 +1,5 @@
 import { storage } from './dom.js';
+import { installation } from './install.js';
 
 const PING_INTERVAL = 4000;
 const MAX_SILENCE = 9000;
@@ -7,6 +8,10 @@ const SESSION_LIMIT = 3000;
 const OPEN_LIMIT = 5000;
 const REPLY_LIMIT = 7000;
 const RETRY_DELAYS = [300, 700, 1500, 3000, 5000];
+/** Um PC desligado não responde nada. Uma recusa, como a do Chrome ao certificado, chega na hora. */
+const REFUSAL_LIMIT = 800;
+/** Uma tentativa só pode ter sido um soluço da rede. */
+const ATTEMPTS_TO_BELIEVE = 3;
 
 /** Códigos de fechamento enviados pelo PC. */
 const CLOSED_BY_PC = 1001;
@@ -21,7 +26,10 @@ const ACCESS_REVOKED = 4001;
 export class Connection extends EventTarget {
   /** "connecting", "online" ou "offline". */
   state = 'connecting';
-  /** Por que está offline: "no-wifi", "mobile-data", "pc-closed" ou "unreachable". */
+  /**
+   * Por que está offline: "no-wifi", "mobile-data", "pc-closed", "permission" (o PC responde, mas o Chrome
+   * esqueceu que a pessoa aceitou o certificado) ou "unreachable".
+   */
   reason = null;
   pcName = storage.get('pc-name', '');
   latency = null;
@@ -30,6 +38,11 @@ export class Connection extends EventTarget {
   #socket = null;
   #attempt = 0;
   #failures = 0;
+  /** Tentativas seguidas recusadas na hora e tentativas seguidas sem resposta nenhuma. */
+  #refusals = 0;
+  #silences = 0;
+  /** O PC sumiu ou respondeu depois de avisar que ia fechar. Se então recusar, não é por estar fechado. */
+  #isGoodbyeOld = false;
   #lastSeq = 0;
   #lastHeard = 0;
   #retryTimer = null;
@@ -86,13 +99,19 @@ export class Connection extends EventTarget {
     const attempt = ++this.#attempt;
     // Pergunta antes de abrir o WebSocket: quando ele é recusado, o navegador não diz se faltou
     // o PIN ou se o PC sumiu.
+    const startedAt = performance.now();
     const session = await fetchSession();
     if (attempt !== this.#attempt || !this.#active) return;
     if (!session) {
+      const isRefused = performance.now() - startedAt < REFUSAL_LIMIT;
+      this.#refusals = isRefused ? this.#refusals + 1 : 0;
+      this.#silences = isRefused ? 0 : this.#silences + 1;
+      this.#isGoodbyeOld ||= this.#silences >= ATTEMPTS_TO_BELIEVE;
       this.#fail();
       return;
     }
 
+    this.#isGoodbyeOld = true;
     this.pcName = session.pc;
     storage.set('pc-name', session.pc);
     if (!session.paired) {
@@ -105,10 +124,16 @@ export class Connection extends EventTarget {
 
     const socket = this.#socket = new WebSocket(`wss://${location.host}/ws`);
     const limit = setTimeout(() => this.#fail(), OPEN_LIMIT);
-    socket.onopen = () => clearTimeout(limit);
+    let isOpen = false;
+    socket.onopen = () => {
+      isOpen = true;
+      clearTimeout(limit);
+    };
     socket.onmessage = ({ data }) => this.#receive(JSON.parse(data));
     socket.onclose = ({ code }) => {
       clearTimeout(limit);
+      // O PC acabou de responder, mas por uma conexão antiga: o Chrome recusou abrir outra.
+      if (!isOpen) this.#refusals++;
       if (code === ACCESS_REVOKED) this.#open();
       else this.#fail(code === CLOSED_BY_PC ? 'pc-closed' : undefined);
     };
@@ -121,6 +146,8 @@ export class Connection extends EventTarget {
       case 'hello':
         if (reloadIfOutdated(message.panelVersion)) return;
         this.#failures = 0;
+        this.#refusals = this.#silences = 0;
+        this.#isGoodbyeOld = false;
         clearInterval(this.#pingTimer);
         this.#pingTimer = setInterval(() => this.#checkPulse(), PING_INTERVAL);
         this.#setState('online');
@@ -167,14 +194,22 @@ export class Connection extends EventTarget {
     }, RESUME_REPLY_LIMIT);
   }
 
-  #fail(reason = guessReason()) {
-    // Depois de um fechamento avisado, não achar o PC é o esperado: mantém a explicação.
-    if (reason === 'unreachable' && this.reason === 'pc-closed') reason = 'pc-closed';
+  #fail(reason = this.#guessReason()) {
     this.#release();
     this.#setState('offline', reason);
     const delay = RETRY_DELAYS[Math.min(this.#failures++, RETRY_DELAYS.length - 1)];
     clearTimeout(this.#retryTimer);
     this.#retryTimer = setTimeout(() => this.#open(), delay);
+  }
+
+  #guessReason() {
+    if (!navigator.onLine) return 'no-wifi';
+    if (navigator.connection?.type === 'cellular') return 'mobile-data';
+    // Depois de um fechamento avisado, não achar o PC é o esperado: mantém a explicação.
+    const isClosed = this.reason === 'pc-closed';
+    const isRefused = installation.trusted === false && this.#refusals >= ATTEMPTS_TO_BELIEVE;
+    if (isRefused && (!isClosed || this.#isGoodbyeOld)) return 'permission';
+    return isClosed ? 'pc-closed' : 'unreachable';
   }
 
   /** Abandona o soquete sem esperar o navegador: em uma rede morta, o fechamento leva minutos. */
@@ -219,11 +254,6 @@ async function fetchSession() {
   } catch {
     return null;
   }
-}
-
-function guessReason() {
-  if (!navigator.onLine) return 'no-wifi';
-  return navigator.connection?.type === 'cellular' ? 'mobile-data' : 'unreachable';
 }
 
 /** Depois de trocar o .exe no PC, o painel aberto no celular se atualiza sozinho. */

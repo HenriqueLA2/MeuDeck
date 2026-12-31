@@ -20,7 +20,9 @@ internal sealed class TrayApplication : ApplicationContext, IDesktopNotifier
     private readonly DesktopApps _desktop;
     private readonly ConnectForm _form;
     private readonly string _explainedTrayMark;
+    /// <summary>O que já foi avisado, para não repetir enquanto a situação não mudar.</summary>
     private string? _knownProblem;
+    private bool _isShutDown;
     private bool _disposed;
 
     /// <param name="showWindow">Falso quando o Windows abre o app sozinho: ele vai direto para a bandeja.</param>
@@ -57,6 +59,13 @@ internal sealed class TrayApplication : ApplicationContext, IDesktopNotifier
         };
         _tray.BalloonTipClicked += (_, _) => ShowForm();
         _form.VisibleChanged += (_, _) => ExplainTray();
+        _form.FormClosed += (_, e) =>
+        {
+            // Ao desligar o PC ou encerrar a sessão, o Windows mata o app logo depois deste aviso.
+            if (e.CloseReason == CloseReason.UserClosing) return;
+            Shutdown();
+            ExitThread();
+        };
 
         _controller.Changed += () => OnUiThread(RefreshAll);
         _controller.Runtime.Actions.Pressed += (button, _) => OnUiThread(() => _form.ShowLastPress(button));
@@ -64,11 +73,15 @@ internal sealed class TrayApplication : ApplicationContext, IDesktopNotifier
             "Celular autorizado", $"{device.Name} agora controla este PC. Se não foi você, remova-o na janela do MeuDeck.");
         _controller.Runtime.Pairing.LockedOut += _ => NotifyIfHidden(
             "PIN errado várias vezes", "Alguém na sua rede tentou conectar um celular. As tentativas ficam suspensas por um tempo.");
+        _controller.PhonesLost += lost => NotifyIfHidden(
+            "O endereço do PC mudou",
+            $"{(lost.Count == 1 ? $"O celular {lost[0].Name} precisa" : "Os celulares precisam")} ler o QR code de novo. Clique aqui para ver o código.");
         instance.OnShowRequested(() => OnUiThread(ShowForm));
         instance.OnCloseRequested(() => OnUiThread(ExitThread));
 
         if (showWindow) ShowForm();
         _ = _controller.ApplyAsync();
+        if (_controller.Runtime.OpeningProblems is { Count: > 0 } problems) Notify("O MeuDeck abriu com um problema", string.Join(" ", problems));
     }
 
     public void Notify(string title, string message) =>
@@ -90,10 +103,17 @@ internal sealed class TrayApplication : ApplicationContext, IDesktopNotifier
             _tray.Dispose();
             _form.Dispose();
             _icon.Dispose();
-            // Fora da thread da janela: o desligamento avisa os celulares e espera a resposta deles.
-            Task.Run(() => _controller.DisposeAsync().AsTask()).Wait(ExitTime);
+            Shutdown();
         }
         base.Dispose(disposing);
+    }
+
+    /// <summary>Fora da thread da janela: o desligamento avisa os celulares e espera a resposta deles.</summary>
+    private void Shutdown()
+    {
+        if (_isShutDown) return;
+        _isShutDown = true;
+        Task.Run(() => _controller.DisposeAsync().AsTask()).Wait(ExitTime);
     }
 
     private ContextMenuStrip CreateMenu()
@@ -108,7 +128,7 @@ internal sealed class TrayApplication : ApplicationContext, IDesktopNotifier
                 open,
                 _phonesInfo,
                 new ToolStripSeparator(),
-                new ToolStripMenuItem("Escolher aplicativos", null, (_, _) => AppsForm.Open(_controller.Runtime.Apps, _desktop, _icon)),
+                new ToolStripMenuItem("Escolher aplicativos", null, (_, _) => AppsForm.Open(_controller.Runtime, _desktop, _icon)),
                 new ToolStripMenuItem("Configurar OBS", null, (_, _) => ObsForm.Open(_controller.Runtime.ObsConfiguration, _icon)),
                 _startup,
                 new ToolStripSeparator(),
@@ -126,19 +146,56 @@ internal sealed class TrayApplication : ApplicationContext, IDesktopNotifier
     private void RefreshAll()
     {
         _form.RefreshView();
-        var names = _controller.Runtime.Hub.Phones.Select(phone => phone.Name).Distinct().ToList();
-        _phonesInfo.Text = names.Count switch
-        {
-            0 => "Nenhum celular conectado",
-            1 => $"Conectado: {names[0]}",
-            _ => $"{names.Count} celulares conectados",
-        };
+        _phonesInfo.Text = Describe(_controller.Readiness);
         _tray.Text = $"MeuDeck{Environment.NewLine}{_phonesInfo.Text}";
+        WarnIfStopped();
+    }
 
-        // Com a janela fechada, uma falha ao ligar passaria despercebida.
-        var problem = _controller.Readiness == Readiness.Failed ? _controller.Problem : null;
-        if (problem is not null && problem != _knownProblem) NotifyIfHidden("O MeuDeck não ligou", problem);
+    /// <summary>A situação em poucas palavras, para o menu e para a dica do ícone.</summary>
+    private string Describe(Readiness readiness)
+    {
+        var names = _controller.Runtime.Hub.Phones.Select(phone => phone.Name).Distinct().ToList();
+        return readiness switch
+        {
+            Readiness.Starting => "Iniciando",
+            Readiness.Failed => "Parado: o servidor não ligou",
+            Readiness.NoNetwork => "Parado: o PC está sem rede",
+            Readiness.UnknownNetwork => "Aguardando o Windows reconhecer a rede",
+            Readiness.NeedsNetworkPermission => "Parado: rede ainda não permitida",
+            Readiness.NeedsFirewall or Readiness.FirewallBlocksEverything => "Parado: bloqueado pelo firewall",
+            _ => names.Count switch
+            {
+                0 => "Nenhum celular conectado",
+                1 => $"Conectado: {names[0]}",
+                _ => $"{names.Count} celulares conectados",
+            },
+        };
+    }
+
+    /// <summary>
+    /// Com a janela fechada, o PC pareceria normal enquanto o celular só diz que não o encontrou. Quem ainda não tem
+    /// nenhum celular não precisa saber disso agora.
+    /// </summary>
+    private void WarnIfStopped()
+    {
+        var readiness = _controller.Readiness;
+        var problem = readiness switch
+        {
+            Readiness.Failed => _controller.Problem,
+            Readiness.NeedsNetworkPermission or Readiness.NeedsFirewall or Readiness.FirewallBlocksEverything => readiness.ToString(),
+            _ => null,
+        };
+        if (problem == _knownProblem) return;
         _knownProblem = problem;
+        if (problem is null || _form.Visible) return;
+
+        var hasPhones = _controller.Runtime.Devices.Devices.Count > 0;
+        if (readiness == Readiness.Failed) Notify("O MeuDeck não ligou", problem);
+        else if (!hasPhones) return;
+        else if (readiness != Readiness.NeedsNetworkPermission)
+            Notify("O celular não consegue conectar", "O firewall do Windows está bloqueando o MeuDeck. Clique aqui para resolver.");
+        else if (_controller.NetworkToAllow is { } network && _controller.Runtime.Networks.ShouldAskAbout(network))
+            Notify("O MeuDeck está parado nesta rede", $"Quer usar o painel também na rede \"{network.Name}\"? Clique aqui para permitir.");
     }
 
     private void ShowForm()
@@ -161,7 +218,9 @@ internal sealed class TrayApplication : ApplicationContext, IDesktopNotifier
         {
             // Sem a marca, a explicação só aparece de novo na próxima vez.
         }
-        Notify("O MeuDeck continua aberto", "Ele fica no ícone ao lado do relógio. Para fechar, use o menu do ícone.");
+        Notify(
+            "O MeuDeck continua aberto",
+            "O ícone dele fica ao lado do relógio, às vezes atrás da setinha. Para fechar de vez, use o menu do ícone.");
     }
 
     private void CopyDiagnostics()

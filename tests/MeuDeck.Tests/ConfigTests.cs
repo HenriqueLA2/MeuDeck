@@ -74,5 +74,64 @@ public sealed class ConfigTests
 
         Assert.Equal("Minha página", Assert.Single(second.Runtime.Config.Current.Pages).Name);
         Assert.Equal(damaged, File.ReadAllText(Assert.Single(Directory.GetFiles(first.Folder, "config.json.damaged-*"))));
+        Assert.Contains("cópia anterior", Assert.Single(second.Runtime.OpeningProblems));
     }
+
+    /// <summary>Ao ligar o PC, um antivírus pode segurar os arquivos bem na hora em que o MeuDeck abre.</summary>
+    [Theory]
+    [InlineData("config.json")]
+    [InlineData("security.json")]
+    public async Task Arquivo_em_uso_por_instantes_e_lido_inteiro(string name)
+    {
+        await using var first = new TestRuntime();
+        var (_, token) = first.Runtime.Devices.Register("Meu celular");
+        first.Runtime.Config.Save(new DeckConfig(DeckConfig.CurrentVersion, [new DeckPage("p", "Recém-criada", [])]));
+
+        var inUse = Hold(Path.Combine(first.Folder, name));
+        var release = Task.Delay(400).ContinueWith(_ => inUse.Dispose(), TaskScheduler.Default);
+        await using var second = new TestRuntime(first.Folder);
+        await release;
+
+        Assert.Equal("Recém-criada", Assert.Single(second.Runtime.Config.Current.Pages).Name);
+        Assert.NotNull(second.Runtime.Devices.Authenticate(token));
+        Assert.Empty(second.Runtime.OpeningProblems);
+        Assert.Empty(Directory.GetFiles(first.Folder, "*.damaged-*"));
+    }
+
+    [Fact]
+    public async Task Arquivo_que_continua_em_uso_impede_de_abrir_em_vez_de_comecar_outro()
+    {
+        await using var first = new TestRuntime();
+        var path = Path.Combine(first.Folder, "config.json");
+        var before = File.ReadAllText(path);
+        using (Hold(path))
+        {
+            var problem = Assert.Throws<DataFileException>(() => new TestRuntime(first.Folder));
+            Assert.True(problem.CanRetry);
+            Assert.Contains("config.json", problem.Message);
+        }
+        Assert.Equal(before, File.ReadAllText(path));
+        await using var second = new TestRuntime(first.Folder); // liberado o arquivo, abre normalmente
+    }
+
+    /// <summary>Abrir por engano um .exe antigo não pode apagar o que a versão nova guardou.</summary>
+    [Theory]
+    [InlineData("config.json", "pages")]
+    [InlineData("security.json", "devices")]
+    public async Task Arquivo_de_uma_versao_mais_nova_nao_e_tocado(string name, string property)
+    {
+        await using var first = new TestRuntime();
+        var path = Path.Combine(first.Folder, name);
+        var newer = $$"""{ "version": 99, "{{property}}": [ { "novidade": { "type": "ainda-nao-existe" } } ] }""";
+        File.WriteAllText(path, newer);
+
+        var problem = Assert.Throws<DataFileException>(() => new TestRuntime(first.Folder));
+
+        Assert.False(problem.CanRetry);
+        Assert.Contains("versão mais nova", problem.Message);
+        Assert.Equal(newer, File.ReadAllText(path));
+        Assert.Empty(Directory.GetFiles(first.Folder, "*.damaged-*"));
+    }
+
+    private static FileStream Hold(string path) => new(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
 }

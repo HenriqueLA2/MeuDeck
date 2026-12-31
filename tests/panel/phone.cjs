@@ -25,11 +25,24 @@ class Pc {
     if (!fs.existsSync(security)) {
       fs.writeFileSync(security, JSON.stringify({ version: 1, port: await findFreePort(), protectedPin: '', devices: [] }));
     }
-    pc.events = [];
-    pc.process = spawn('dotnet', [HOST, pc.folder]);
-    readline.createInterface({ input: pc.process.stdout }).on('line', (line) => pc.events.push(JSON.parse(line)));
-    await pc.waitFor('ready');
+    await pc.#open();
     return pc;
+  }
+
+  async #open() {
+    this.events = [];
+    this.process = spawn('dotnet', [HOST, this.folder]);
+    readline.createInterface({ input: this.process.stdout }).on('line', (line) => this.events.push(JSON.parse(line)));
+    await this.waitFor('ready');
+  }
+
+  /** Cai sem se despedir, como em uma queda de energia, e volta com os mesmos arquivos. */
+  async restart(whileOff = () => {}) {
+    const gone = new Promise((resolve) => this.process.once('exit', resolve));
+    this.process.kill('SIGKILL');
+    await gone;
+    whileOff(this.folder);
+    await this.#open();
   }
 
   get pin() { return this.last('pin'); }
@@ -140,19 +153,25 @@ function findFreePort() {
   });
 }
 
-/** Abre o painel. Sem "trusted", passa pelo aviso do Chrome, como no modo rápido. */
-async function openPhone(browser, pc, { trusted = false } = {}) {
+/**
+ * Abre o painel. Sem "trusted", passa pelo aviso do Chrome, como no modo rápido.
+ * Com "pin", abre pelo link do QR code, que leva o PIN depois do "#".
+ */
+async function openPhone(browser, pc, { trusted = false, pin } = {}) {
   const context = await browser.newContext(PHONE);
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  await page.goto(pc.url).catch(() => {});
-  if (!trusted) {
-    await page.click('#details-button');
-    await page.click('#proceed-link');
-  }
+  await page.goto(pin ? `${pc.url}/#${pin}` : pc.url).catch(() => {});
+  if (!trusted) await acceptWarning(page);
   await page.waitForSelector('.pin, .deck');
   return { context, page, errors };
+}
+
+/** O aviso do Chrome para um certificado que ele não conhece: Avançado e o link para continuar. */
+async function acceptWarning(page) {
+  await page.click('#details-button');
+  await page.click('#proceed-link');
 }
 
 async function typePin(page, pin) {
@@ -199,4 +218,4 @@ async function until(check, what, limit = 10000) {
   }
 }
 
-module.exports = { Finger, TEST_KEY, Pc, arrive, launch, launchTrusting, lights, openPhone, pair, typePin, until };
+module.exports = { Finger, PHONE, TEST_KEY, Pc, acceptWarning, arrive, launch, launchTrusting, lights, openPhone, pair, typePin, until };

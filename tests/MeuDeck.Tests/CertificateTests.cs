@@ -2,7 +2,6 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using MeuDeck.Core.Certificates;
-using MeuDeck.Core.Network;
 using MeuDeck.Core.Security;
 using MeuDeck.Core.Server;
 
@@ -10,51 +9,101 @@ namespace MeuDeck.Tests;
 
 public sealed class CertificateTests
 {
+    private static readonly IPAddress Wifi = IPAddress.Parse("192.168.0.10");
+    private static readonly IPAddress Cable = IPAddress.Parse("192.168.0.77");
+
+    /// <summary>
+    /// Sem a autoridade instalada, o Chrome do celular aceita um certificado específico. Ligar um cabo ou uma VPN
+    /// não pode trocar o de quem já está conectado pelo Wi-Fi.
+    /// </summary>
     [Fact]
-    public async Task Certificado_acompanha_o_ip_sem_trocar_a_autoridade()
+    public async Task Cada_endereco_tem_o_seu_certificado_e_um_novo_nao_mexe_nos_outros()
     {
-        await using var test = new TestRuntime(null, Lan("192.168.0.10"));
+        await using var test = new TestRuntime();
         var certificates = test.Runtime.Certificates;
-        var authority = certificates.AuthorityFile;
-        var before = certificates.Server.Thumbprint;
-        Assert.Contains(IPAddress.Parse("192.168.0.10"), AddressesOf(certificates.Server));
+        var wifi = certificates.For(Wifi);
+        var cable = certificates.For(Cable);
 
-        test.Addresses = [Lan("192.168.0.77")];
-        test.Runtime.Lan.Refresh();
-
-        Assert.NotEqual(before, certificates.Server.Thumbprint);
-        Assert.Contains(IPAddress.Parse("192.168.0.77"), AddressesOf(certificates.Server));
-        Assert.Contains(IPAddress.Parse("192.168.0.10"), AddressesOf(certificates.Server));
-        Assert.Equal(authority, certificates.AuthorityFile);
-        Assert.True(test.ValidateWithMeuDeckAuthority(certificates.Server));
+        Assert.Equal([Wifi], AddressesOf(wifi));
+        Assert.Equal([Cable], AddressesOf(cable));
+        Assert.Equal(wifi.Thumbprint, certificates.For(Wifi).Thumbprint);
+        Assert.Equal(wifi.Thumbprint, certificates.For(Wifi.MapToIPv6()).Thumbprint);
+        Assert.True(test.ValidateWithMeuDeckAuthority(wifi));
+        Assert.True(test.ValidateWithMeuDeckAuthority(cable));
     }
 
     [Fact]
-    public async Task Certificado_nao_muda_entre_reinicios_com_o_mesmo_ip()
+    public async Task Certificados_nao_mudam_ao_reabrir_o_app()
     {
-        await using var first = new TestRuntime(null, Lan("192.168.0.10"));
-        await using var second = new TestRuntime(first.Folder, Lan("192.168.0.10"));
-        Assert.Equal(first.Runtime.Certificates.Server.Thumbprint, second.Runtime.Certificates.Server.Thumbprint);
-        Assert.Equal(first.Runtime.Certificates.AuthorityFile, second.Runtime.Certificates.AuthorityFile);
+        await using var first = new TestRuntime();
+        var (wifi, authority) = (first.Runtime.Certificates.For(Wifi).Thumbprint, first.Runtime.Certificates.AuthorityFile);
+        await using var second = new TestRuntime(first.Folder);
+        Assert.Equal(wifi, second.Runtime.Certificates.For(Wifi).Thumbprint);
+        Assert.Equal(authority, second.Runtime.Certificates.AuthorityFile);
+    }
+
+    /// <summary>Quem vem da 1.0.0 já aceitou o aviso do Chrome para aquele certificado, que valia para vários endereços.</summary>
+    [Fact]
+    public async Task Certificado_da_versao_1_0_0_continua_valendo()
+    {
+        await using var first = new TestRuntime();
+        var folder = Path.Combine(first.Folder, "certificates");
+        var old = first.Runtime.Certificates.For(Wifi).Thumbprint;
+        File.Move(Path.Combine(folder, $"server-{Wifi}.bin"), Path.Combine(folder, "server.bin"));
+
+        await using var second = new TestRuntime(first.Folder);
+        Assert.Equal(old, second.Runtime.Certificates.For(Wifi).Thumbprint);
+        Assert.NotEqual(old, second.Runtime.Certificates.For(Cable).Thumbprint);
+        Assert.Equal(old, second.Runtime.Certificates.For(Wifi).Thumbprint);
     }
 
     [Fact]
-    public async Task Certificado_e_renovado_antes_de_vencer()
+    public async Task Certificado_e_renovado_antes_de_vencer_com_o_app_aberto()
     {
-        await using var test = new TestRuntime(null, Lan("192.168.0.10"));
-        var before = test.Runtime.Certificates.Server.Thumbprint;
+        await using var test = new TestRuntime();
+        var before = test.Runtime.Certificates.For(Wifi);
         test.Time.Advance(TimeSpan.FromDays(370));
-        Assert.True(test.Runtime.Certificates.TryCover([IPAddress.Parse("192.168.0.10")]));
-        Assert.NotEqual(before, test.Runtime.Certificates.Server.Thumbprint);
+        var after = test.Runtime.Certificates.For(Wifi);
+        Assert.NotEqual(before.Thumbprint, after.Thumbprint);
+        Assert.True(after.NotAfter > before.NotAfter);
+        Assert.Equal(after.Thumbprint, test.Runtime.Certificates.For(Wifi).Thumbprint);
+    }
+
+    [Fact]
+    public async Task No_fim_da_vida_da_autoridade_o_painel_continua_abrindo()
+    {
+        await using var test = new TestRuntime();
+        test.Time.Advance(TimeSpan.FromDays(3640)); // ela vale por 10 anos
+        var last = test.Runtime.Certificates.For(Wifi);
+        Assert.True(test.ValidateWithMeuDeckAuthority(last));
+        Assert.Equal(last.Thumbprint, test.Runtime.Certificates.For(Wifi).Thumbprint);
+        await test.Runtime.Server.StartAsync(exposeToLan: false);
+        Assert.Equal(ServerStatus.LocalOnly, test.Runtime.Server.Status);
+    }
+
+    /// <summary>Um PC com a bateria da placa gasta liga anos atrás e só acerta o relógio com a internet.</summary>
+    [Fact]
+    public async Task Relogio_atrasado_nao_troca_a_autoridade_nem_emite_certificado_vencido()
+    {
+        await using var first = new TestRuntime();
+        var authority = first.Runtime.Certificates.AuthorityFile;
+        var now = first.Time.GetUtcNow();
+
+        await using var second = new TestRuntime(new TestSetup { Folder = first.Folder, Now = now.AddYears(-6) });
+        Assert.Equal(authority, second.Runtime.Certificates.AuthorityFile);
+        var issued = second.Runtime.Certificates.For(Cable);
+        Assert.Equal([Cable], AddressesOf(issued));
+        Assert.InRange(now, issued.NotBefore, issued.NotAfter);
     }
 
     [Fact]
     public async Task Arquivo_de_certificado_estragado_e_refeito()
     {
-        await using var first = new TestRuntime(null, Lan("192.168.0.10"));
-        File.WriteAllBytes(Path.Combine(first.Folder, "certificates", "server.bin"), [1, 2, 3]);
-        await using var second = new TestRuntime(first.Folder, Lan("192.168.0.10"));
-        Assert.True(second.ValidateWithMeuDeckAuthority(second.Runtime.Certificates.Server));
+        await using var first = new TestRuntime();
+        first.Runtime.Certificates.For(Wifi);
+        File.WriteAllBytes(Path.Combine(first.Folder, "certificates", $"server-{Wifi}.bin"), [1, 2, 3]);
+        await using var second = new TestRuntime(first.Folder);
+        Assert.True(second.ValidateWithMeuDeckAuthority(second.Runtime.Certificates.For(Wifi)));
     }
 
     [Theory]
@@ -67,7 +116,7 @@ public sealed class CertificateTests
     {
         using var authority = LocalCertificateAuthority.CreateAuthority("PC", DateTimeOffset.UtcNow);
         using var certificate = LocalCertificateAuthority.IssueServerCertificate(
-            authority, [IPAddress.Parse(address)], DateTimeOffset.UtcNow);
+            authority, IPAddress.Parse(address), DateTimeOffset.UtcNow);
 
         Assert.Equal(valid, BuildsTrustedChain(authority, certificate));
         Assert.Equal(valid, LocalCertificateAuthority.CanCertify(IPAddress.Parse(address)));
@@ -90,7 +139,7 @@ public sealed class CertificateTests
     [Fact]
     public async Task Falha_nas_chaves_do_sistema_vira_explicacao_em_vez_de_derrubar_o_app()
     {
-        await using var test = new TestRuntime(protector: new BrokenProtector());
+        await using var test = new TestRuntime(new TestSetup { Protector = new BrokenProtector() });
         await test.Runtime.Server.StartAsync(exposeToLan: false);
         Assert.Equal(ServerStatus.Failed, test.Runtime.Server.Status);
         Assert.Contains("certificado", test.Runtime.Server.Problem);
@@ -104,8 +153,6 @@ public sealed class CertificateTests
         chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
         return chain.Build(certificate);
     }
-
-    private static LanAddress Lan(string address) => new(IPAddress.Parse(address), 24, "Wi-Fi", true, TestRuntime.Home);
 
     private static List<IPAddress> AddressesOf(X509Certificate2 certificate) =>
         [.. certificate.Extensions.OfType<X509SubjectAlternativeNameExtension>().Single().EnumerateIPAddresses()];

@@ -4,6 +4,7 @@ using MeuDeck.App.Platform;
 using MeuDeck.Core.Config;
 using MeuDeck.Core.Network;
 using MeuDeck.Core.Obs;
+using MeuDeck.Core.Security;
 
 namespace MeuDeck.App;
 
@@ -25,7 +26,7 @@ internal sealed class ConnectForm : Form
     private readonly LinkLabel _copyAddress = CreateLink("Copiar endereço");
     private readonly Label _pin = new()
     {
-        AutoSize = true, Font = new Font("Segoe UI Semibold", 30f), Margin = new Padding(14, 0, 0, 0), UseMnemonic = false,
+        AutoSize = true, Font = new Font("Segoe UI Semibold", 30f), UseMnemonic = false,
     };
     private readonly LinkLabel _renewPin = CreateLink("Gerar outro PIN");
     private readonly Label _status = CreateText();
@@ -62,7 +63,7 @@ internal sealed class ConnectForm : Form
         _copyAddress.LinkClicked += (_, _) => SafeClipboard.TryCopy(CurrentUrl!);
         _renewPin.LinkClicked += (_, _) => _controller.Runtime.Pairing.RenewPin();
         // Depois do clique: abrir aqui dentro travaria um leitor de tela até a outra janela fechar.
-        _chooseApps.LinkClicked += (_, _) => BeginInvoke(() => AppsForm.Open(_controller.Runtime.Apps, desktop, icon));
+        _chooseApps.LinkClicked += (_, _) => BeginInvoke(() => AppsForm.Open(_controller.Runtime, desktop, icon));
         _configureObs.LinkClicked += (_, _) => BeginInvoke(() => ObsForm.Open(_controller.Runtime.ObsConfiguration, icon));
         _addresses.SelectedIndexChanged += (_, _) => RefreshView();
         // E não no clique: um leitor de tela marca a caixa sem clicar nela.
@@ -80,6 +81,7 @@ internal sealed class ConnectForm : Form
         {
             _timer.Enabled = Visible;
             RefreshView();
+            if (Visible) _ = _controller.ApplyAsync(); // o firewall pode ter mudado enquanto a janela estava fechada
         };
     }
 
@@ -124,12 +126,12 @@ internal sealed class ConnectForm : Form
         _fix.Text = fix ?? "";
         _fix.Visible = fix is not null;
 
-        _qr.Display(isReady ? CurrentUrl : null, "O código aparece aqui quando o PC estiver pronto.");
-        _address.Text = isReady ? CurrentUrl : "";
-        _copyAddress.Visible = isReady;
-
         var pin = _controller.Runtime.Pairing.Pin;
         _pin.Text = $"{pin[..3]} {pin[3..]}";
+        // O código leva o PIN, que já está escrito ao lado dele: quem o lê entra sem digitar nada.
+        _qr.Display(isReady ? $"{CurrentUrl}/#{pin}" : null, "O código aparece aqui quando o PC estiver pronto.");
+        _address.Text = isReady ? CurrentUrl : "";
+        _copyAddress.Visible = isReady;
         ShowPhones();
         ShowApps();
         ShowObs();
@@ -187,9 +189,14 @@ internal sealed class ConnectForm : Form
                 + "Desmarque essa opção para o celular conseguir conectar.",
                 "Abrir firewall do Windows"),
             Readiness.Failed => (Theme.Caution, $"{_controller.Problem} Use \"Copiar diagnóstico\" no menu da bandeja para pedir ajuda.", null),
+            _ when FindLostPhones() is { Count: > 0 } lost => (Theme.Caution,
+                $"O endereço deste PC mudou. {(lost.Count == 1 ? $"O celular {lost[0].Name} precisa" : "Os celulares da lista precisam")} "
+                + "ler o código de novo.", null),
             _ => (Theme.Success, "Pronto para conectar.", null),
         };
     }
+
+    private List<PairedDevice> FindLostPhones() => [.. _controller.Runtime.Devices.Devices.Where(_controller.Runtime.Routes.IsLost)];
 
     private async Task FixAsync()
     {
@@ -226,13 +233,14 @@ internal sealed class ConnectForm : Form
     {
         var devices = _controller.Runtime.Devices;
         var connected = _controller.Runtime.Hub.Phones.Select(phone => phone.DeviceId).ToHashSet();
+        var lost = FindLostPhones().Select(device => device.Id).ToHashSet();
         var items = devices.Devices
             .OrderByDescending(device => connected.Contains(device.Id)).ThenByDescending(device => device.LastSeenAt)
-            .Select(device => connected.Contains(device.Id)
-                ? new ListItem(device.Id, device.Name, "conectado agora", IsActive: true)
+            .Select(device => connected.Contains(device.Id) ? new ListItem(device.Id, device.Name, "conectado agora", IsActive: true)
+                : lost.Contains(device.Id) ? new ListItem(device.Id, device.Name, "precisa ler o código", IsActive: false)
                 : new ListItem(device.Id, device.Name, "visto em " + FormatDate(device.LastSeenAt), IsActive: false))
             .ToList();
-        ShowList(_phones, items, devices.Revoke);
+        ShowList(_phones, items, "o celular", "Ele deixa de controlar este PC na hora. Para voltar, precisa ler o código ou digitar o PIN.", devices.Revoke);
         _title.Text = items.Count == 0 ? "Conecte seu celular" : "Conectar outro celular";
     }
 
@@ -266,11 +274,15 @@ internal sealed class ConnectForm : Form
         var current = _controller.Runtime.Lan.AllowedAddresses.Select(address => address.Network!.Id).ToHashSet();
         ShowList(_networks, [.. networks.Allowed.Select(network => current.Contains(network.Id)
             ? new ListItem(network.Id, network.Name, "em uso", IsActive: true)
-            : new ListItem(network.Id, network.Name, "", IsActive: false))], networks.Remove);
+            : new ListItem(network.Id, network.Name, "", IsActive: false))],
+            "a rede", "Nela, o celular não vai mais conseguir conectar. Dá para permitir de novo depois.", networks.Remove);
         _networks.Visible = _networksTitle.Visible = networks.Allowed.Count > 0;
     }
 
-    private void ShowList(TableLayoutPanel list, IReadOnlyList<ListItem> items, Action<string> remove)
+    /// <param name="kind">O que são os itens, com o artigo, para a pergunta antes de remover.</param>
+    /// <param name="consequence">O que acontece ao remover.</param>
+    private void ShowList(
+        TableLayoutPanel list, IReadOnlyList<ListItem> items, string kind, string consequence, Action<string> remove)
     {
         var signature = string.Join("|", items);
         if (Equals(list.Tag, signature)) return; // redesenhar a cada segundo tiraria o foco de quem usa o teclado
@@ -289,7 +301,10 @@ internal sealed class ConnectForm : Form
             if (item.IsActive) situation.ForeColor = Theme.Success;
             var link = CreateLink("Remover");
             link.AccessibleName = $"Remover {item.Name}";
-            link.LinkClicked += (_, _) => remove(item.Id);
+            link.LinkClicked += (_, _) => BeginInvoke(() =>
+            {
+                if (Question.Confirm(this, $"Remover {kind} {item.Name}?", consequence, "Remover")) remove(item.Id);
+            });
             list.Controls.Add(Place(CreateText(item.Name), NameWidth), 0, row);
             list.Controls.Add(Place(situation), 1, row);
             list.Controls.Add(Place(link), 2, row);
@@ -325,11 +340,13 @@ internal sealed class ConnectForm : Form
             "Deixe o celular no mesmo Wi-Fi do PC.",
             "Abra a câmera, aponte para o código e toque no link.",
             "O Chrome avisa que a conexão não é particular. Toque em Avançado e depois no link para continuar.",
-            "Digite este PIN:",
         ];
         for (var i = 0; i < steps.Length; i++) right.Controls.Add(CreateText($"{i + 1}. {steps[i]}", StepWidth));
-        right.Controls.AddRange([_pin, _renewPin]);
-        _renewPin.Margin = new Padding(20, 0, 0, 0);
+        var pinTitle = CreateText("O código já leva o PIN. Se o celular pedir, é este:", StepWidth);
+        pinTitle.Margin = new Padding(0, 10, 0, 0);
+        right.Controls.AddRange([pinTitle, _pin, _renewPin]);
+        _pin.Margin = Padding.Empty;
+        _renewPin.Margin = new Padding(6, 0, 0, 0);
 
         var status = CreateColumn();
         status.Margin = new Padding(0, 14, 0, 0);

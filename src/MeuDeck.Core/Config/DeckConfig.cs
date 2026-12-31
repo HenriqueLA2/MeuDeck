@@ -12,6 +12,10 @@ public sealed record DeckConfig(int Version, IReadOnlyList<DeckPage> Pages, IRea
     public DeckButton? FindButton(string id) =>
         Pages.SelectMany(page => page.Buttons).FirstOrDefault(button => button.Id == id);
 
+    /// <summary>Os botões que abrem um aplicativo.</summary>
+    public IEnumerable<DeckButton> ButtonsOf(string appId) =>
+        Pages.SelectMany(page => page.Buttons).Where(button => button.Action is AppAction action && action.App == appId);
+
     /// <summary>
     /// Acrescenta botões do mesmo tipo na página em que esse tipo mais aparece ou, sem nenhum, na primeira.
     /// Entram no fim, para não tirar as outras teclas do lugar; só o de teste continua depois deles.

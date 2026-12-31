@@ -25,10 +25,13 @@ Wi-Fi, with OBS scenes, Spotify and app launching. The interface is in Brazilian
 3. Clique em **Permitir nesta rede**. O Windows pede uma confirmação, só desta vez.
 4. No celular, no mesmo Wi-Fi, aponte a câmera para o QR code e abra o link.
 5. O Chrome avisa que a conexão não é particular. Toque em **Avançado** e no link para continuar.
-6. Digite o PIN mostrado no PC.
 
-O aviso do Chrome aparece porque o certificado é criado pelo seu próprio PC. Para tirá-lo e instalar o painel
-como app, abra **Ajustes** no painel e siga **Remover o aviso do Chrome**.
+O painel abre já conectado, porque o QR code leva o PIN. Quem digita o endereço à mão precisa digitar o PIN
+também.
+
+O aviso do Chrome aparece porque o certificado é criado pelo seu próprio PC, e volta mais ou menos uma vez por
+semana. Para tirá-lo de vez e instalar o painel como app, abra **Ajustes** no painel e siga **Remover o aviso do
+Chrome**.
 
 Para não precisar abrir o MeuDeck todo dia, marque **Iniciar com o Windows** na janela dele. Ele passa a abrir
 sozinho, direto na bandeja.
@@ -74,6 +77,9 @@ Tocar abre o aplicativo ou, se ele já estiver aberto, traz a janela dele para a
 aberto, a tecla fica acesa e com um traço embaixo, como na barra de tarefas. Para um programa que não está
 no Menu Iniciar, use **Adicionar outro programa**.
 
+Desmarcar um aplicativo tira as teclas dele do painel. Se foi sem querer, marque de novo antes de fechar o
+MeuDeck: elas voltam com o nome, a cor e o lugar que tinham.
+
 ## Atualizar
 
 1. No ícone da bandeja, ao lado do relógio, clique com o botão direito e em **Sair**.
@@ -101,20 +107,24 @@ PIN, celulares, teclas e páginas continuam. O painel aberto no celular se atual
 | Excluí uma tecla e quero de volta | Crie outra com a mesma ação: as cenas e os aplicativos continuam na lista do **+**. |
 | Um aplicativo abre atrás das outras janelas | Acontece se você clicar em outra janela enquanto ele carrega. Toque de novo na tecla. |
 | O firewall é pedido de novo | A liberação vale para o arquivo naquela pasta. Se o `.exe` mudou de lugar ou de nome, libere outra vez. |
+| O painel diz que o Chrome esqueceu a sua confirmação | Toque em **Reconectar** e siga os passos: o PIN não é pedido. Acontece a cada semana, até você **Remover o aviso do Chrome**, nos Ajustes. |
+| O painel está sem conexão | Toque em **O que fazer?**, que aparece depois de alguns segundos. Ele lista o que conferir. |
 | O celular não conecta em outro Wi-Fi | Cada rede precisa ser permitida. Com o PC nela, abra a janela do MeuDeck e clique em **Permitir nesta rede**. |
 | O celular não abre o endereço | Confira se ele está no mesmo Wi-Fi, e não em uma rede de convidados ou nos dados móveis. |
 | Android 17 com o Chrome | Nas permissões do Chrome, libere **Dispositivos por perto**. |
-| O IP do PC mudou | Leia o QR code de novo. Reservar o IP no roteador evita isso. |
-| Outra coisa | [Abra um chamado](https://github.com/HenriqueLA2/MeuDeck/issues) e conte o que aconteceu. No menu do ícone na bandeja, **Copiar diagnóstico** junta os detalhes técnicos. Leia antes de colar: ele mostra o nome da sua rede e dos seus celulares. |
+| O endereço do PC mudou | O PC avisa. Leia o QR code de novo, sem precisar do PIN. Reservar o endereço (IP) no roteador evita isso. |
+| "O seu painel foi guardado por uma versão mais nova" | Você abriu um `MeuDeck.exe` antigo. Nada se perdeu: abra o mais novo. |
+| Outra coisa | [Abra um chamado](https://github.com/HenriqueLA2/MeuDeck/issues) e conte o que aconteceu. No menu do ícone na bandeja, **Copiar diagnóstico** junta os detalhes técnicos. Leia antes de colar: ele mostra o nome e os endereços da sua rede, os nomes dos seus celulares e os aplicativos do painel. |
 
 ## Segurança
 
 - **Só nas redes que você permitir.** Nas outras, como o Wi-Fi de um café, o servidor nem abre para fora
   do PC. O Windows pode continuar tratando a rede como pública, que é o recomendado.
 - **Só rede local.** O firewall e o próprio servidor recusam quem não está na mesma sub-rede.
-- **PIN com bloqueio.** Depois de cinco erros, a espera entre tentativas cresce até 15 minutos. O
-  celular troca o PIN por uma chave própria, que pode ser removida na janela do PC. Quando um celular novo
-  entra ou alguém erra o PIN várias vezes, o PC avisa.
+- **PIN com bloqueio.** Depois de cinco erros, a espera entre tentativas cresce até 15 minutos. O QR code leva
+  o PIN em uma parte do link que o navegador não envia pela rede. O celular troca o PIN por uma chave própria,
+  que pode ser removida na janela do PC: ele deixa de ser obedecido na mesma hora. Quando um celular novo entra
+  ou alguém erra o PIN várias vezes, o PC avisa.
 - **Só ações cadastradas.** O celular envia o identificador de um botão. O que ele executa está no PC,
   e não existe um tipo de ação para comandos livres.
 - **Editar não abre brechas.** Ao montar uma tecla, o celular escolhe em uma lista de ações oferecida pelo PC

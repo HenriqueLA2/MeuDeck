@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using MeuDeck.Core.Network;
 using Microsoft.Extensions.Logging;
 
 namespace MeuDeck.Core.Security;
@@ -48,7 +49,8 @@ public sealed class PairingService(
 
     public static bool IsWellFormed(string? pin) => pin is { Length: 6 } && pin.All(char.IsAsciiDigit);
 
-    public PairingResult TryPair(string pin, string? deviceName)
+    /// <param name="route">Por onde o celular chegou ao PC.</param>
+    public PairingResult TryPair(string pin, string? deviceName, PhoneRoute? route = null)
     {
         PairingResult result;
         // Conferir, contar e bloquear sob a mesma trava impede driblar o limite com pedidos simultâneos.
@@ -60,7 +62,7 @@ public sealed class PairingService(
             if (CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(pin), Encoding.ASCII.GetBytes(store.Pin)))
             {
                 _failures = 0;
-                var (device, token) = devices.Register(deviceName);
+                var (device, token) = devices.Register(deviceName, route);
                 logger.LogInformation("Celular autorizado: {Nome}.", device.Name);
                 result = new PairingResult.Paired(device, token);
             }

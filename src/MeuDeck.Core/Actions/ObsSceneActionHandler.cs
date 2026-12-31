@@ -56,7 +56,9 @@ public sealed class ObsSceneActionHandler : IActionHandler
         catch (Exception ex) when (ex is ObsRequestException or WebSocketException or TimeoutException)
         {
             _logger.LogWarning("Troca para a cena {Cena} sem sucesso: {Motivo}", scene.Name, ex.Message);
-            return new ActionResult(false, "O OBS não trocou de cena. Tente de novo.");
+            return new ActionResult(false, ex is TimeoutException
+                ? "O OBS está demorando para responder. A troca ainda pode acontecer."
+                : "O OBS não trocou de cena. Tente de novo.");
         }
     }
 

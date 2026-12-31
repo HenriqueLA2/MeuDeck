@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
 using System.Text;
@@ -8,14 +9,18 @@ using Microsoft.Extensions.Logging;
 namespace MeuDeck.Core.Server;
 
 /// <summary>
-/// Primeira barreira, antes do HTTPS: corta quem não está em uma rede permitida e manda para https:// quem
-/// digitou o endereço sem o "https" no começo.
+/// Primeira barreira, antes do HTTPS: corta quem não está em uma rede permitida, impede que um aparelho só ocupe
+/// todas as conexões e manda para https:// quem digitou o endereço sem o "https" no começo.
 /// </summary>
 internal sealed class ConnectionGate(LanMonitor lan, HostPolicy hosts, ILogger<ConnectionGate> logger)
 {
     private const byte TlsHandshake = 0x16;
     private const int MaxPlainRequestBytes = 4096;
+    /// <summary>Um navegador usa até 7: seis para arquivos e o WebSocket. Sobra para mais de uma aba.</summary>
+    private const int MaxPerDevice = 20;
     private static readonly TimeSpan FirstBytesTimeout = TimeSpan.FromSeconds(10);
+
+    private readonly ConcurrentDictionary<IPAddress, int> _open = new();
 
     public async Task HandleAsync(ConnectionContext connection, ConnectionDelegate next)
     {
@@ -25,7 +30,30 @@ internal sealed class ConnectionGate(LanMonitor lan, HostPolicy hosts, ILogger<C
             connection.Abort();
             return;
         }
+        if (_open.AddOrUpdate(remote.Address, 1, (_, count) => count + 1) > MaxPerDevice)
+        {
+            Leave(remote.Address);
+            connection.Abort();
+            return;
+        }
+        try
+        {
+            await LetInAsync(connection, next);
+        }
+        finally
+        {
+            Leave(remote.Address);
+        }
+    }
 
+    private void Leave(IPAddress device)
+    {
+        // Tirar quem chegou a zero evita que a lista cresça com cada aparelho que já passou por aqui.
+        if (_open.AddOrUpdate(device, 0, (_, count) => count - 1) == 0) _open.TryRemove(new(device, 0));
+    }
+
+    private async Task LetInAsync(ConnectionContext connection, ConnectionDelegate next)
+    {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(connection.ConnectionClosed);
         timeout.CancelAfter(FirstBytesTimeout);
         try

@@ -69,6 +69,8 @@ public sealed class ServerTests : IAsyncLifetime
         Assert.StartsWith("__host-meudeck=", cookie);
         Assert.All(new[] { "secure", "httponly", "samesite=strict", "path=/" }, part => Assert.Contains(part, cookie));
         Assert.True((await SessionAsync(browser)).GetProperty("paired").GetBoolean());
+        // Uma conexão antiga não pode continuar respondendo depois que o Chrome passa a recusar as novas.
+        Assert.True((await browser.GetAsync("/api/session")).Headers.ConnectionClose);
     }
 
     [Theory]
@@ -169,6 +171,77 @@ public sealed class ServerTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Unauthorized, again.HttpStatusCode);
     }
 
+    /// <summary>Um aparelho modificado pode ignorar a despedida e segurar a conexão, mas não é mais obedecido.</summary>
+    [Fact]
+    public async Task Celular_removido_que_segura_a_conexao_nao_e_mais_obedecido()
+    {
+        await PairAsync();
+        using var socket = CreateSocket(_test.Origin);
+        await ConnectAsync(socket);
+        await SendAsync(socket, new { type = "press", button = "test-connection", seq = 1 });
+        await ReceiveAsync(socket, "result");
+        Assert.Single(_test.Notifier.Messages);
+
+        _test.Runtime.Devices.Revoke(_test.Runtime.Devices.Devices[0].Id);
+        var before = _test.Runtime.Config.Current;
+        for (var i = 0; i < 10; i++)
+        {
+            await SendAsync(socket, new { type = "press", button = "test-connection", seq = 10 + i });
+            await SendAsync(socket, new { type = "edit", seq = 30 + i, edit = new { kind = "createPage", name = "Invasão" } });
+        }
+        // Sem responder ao fechamento, a conexão é cortada à força pouco depois.
+        await UntilAsync(() => _test.Runtime.Hub.Phones.Count == 0);
+        Assert.Single(_test.Notifier.Messages);
+        Assert.Same(before, _test.Runtime.Config.Current);
+    }
+
+    [Fact]
+    public async Task Com_o_disco_cheio_o_celular_conecta_e_nao_deixa_fantasmas()
+    {
+        await PairAsync();
+        var obstacle = Directory.CreateDirectory(Path.Combine(_test.Folder, "security.json.tmp"));
+        using (var socket = CreateSocket(_test.Origin))
+        {
+            await ConnectAsync(socket);
+            await ReceiveAsync(socket, "layout");
+            Assert.Single(_test.Runtime.Hub.Phones);
+        }
+        await UntilAsync(() => _test.Runtime.Hub.Phones.Count == 0);
+        obstacle.Delete();
+    }
+
+    /// <summary>Uma lâmpada invadida no mesmo Wi-Fi não pode impedir o celular do dono de conectar.</summary>
+    [Fact]
+    public async Task Um_aparelho_so_nao_ocupa_todas_as_conexoes()
+    {
+        var port = _test.Runtime.Server.Port;
+        List<TcpClient> silent = [];
+        var refused = 0;
+        try
+        {
+            for (var i = 0; i < 120; i++)
+            {
+                var client = new TcpClient(new IPEndPoint(IPAddress.Parse("127.0.0.2"), 0));
+                silent.Add(client);
+                try
+                {
+                    await client.ConnectAsync(IPAddress.Loopback, port, Timeout());
+                }
+                catch (SocketException)
+                {
+                    refused++; // cortada tão depressa que nem terminou de conectar
+                }
+            }
+            Assert.InRange(refused, 0, 100);
+            using var browser = _test.CreateBrowser();
+            Assert.False((await SessionAsync(browser)).GetProperty("paired").GetBoolean());
+        }
+        finally
+        {
+            silent.ForEach(client => client.Dispose());
+        }
+    }
+
     [Fact]
     public async Task Fechar_o_app_avisa_o_celular_e_reabrir_mantem_o_acesso()
     {
@@ -194,6 +267,23 @@ public sealed class ServerTests : IAsyncLifetime
         await second.Runtime.Server.StartAsync(exposeToLan: false);
         Assert.NotEqual(_test.Runtime.Server.Port, second.Runtime.Server.Port);
         Assert.Equal(ServerStatus.LocalOnly, second.Runtime.Server.Status);
+    }
+
+    /// <summary>A porta está no link do celular: trocá-la à toa obrigaria a ler o QR code de novo.</summary>
+    [Fact]
+    public async Task Porta_ocupada_por_instantes_continua_a_mesma()
+    {
+        var port = _test.Runtime.Server.Port;
+        await _test.Runtime.Server.StopAsync();
+        var other = new TcpListener(IPAddress.Loopback, port) { ExclusiveAddressUse = true };
+        other.Start();
+        await using var patient = new TestRuntime(new TestSetup { Folder = _test.Folder, PortPatience = TimeSpan.FromSeconds(8) });
+        var starting = patient.Runtime.Server.StartAsync(exposeToLan: false);
+        await Task.Delay(700);
+        Assert.False(starting.IsCompleted);
+        other.Stop();
+        await starting;
+        Assert.Equal(port, patient.Runtime.Server.Port);
     }
 
     [Fact]
@@ -407,6 +497,12 @@ public sealed class ServerTests : IAsyncLifetime
         await stream.WriteAsync(Encoding.ASCII.GetBytes($"GET / HTTP/1.1\r\nHost: {host}\r\n\r\n"), Timeout());
         using var reader = new StreamReader(stream);
         return await reader.ReadToEndAsync(Timeout());
+    }
+
+    private static async Task UntilAsync(Func<bool> check)
+    {
+        var limit = Timeout();
+        while (!check()) await Task.Delay(20, limit);
     }
 
     private static CancellationToken Timeout() => new CancellationTokenSource(TimeSpan.FromSeconds(10)).Token;

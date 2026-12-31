@@ -5,6 +5,7 @@ import { Sheet, action } from './sheet.js';
 const AWAKE_TEXT = {
   on: 'A tela não apaga enquanto o painel estiver aberto.',
   off: 'A tela apaga no tempo normal do celular.',
+  resting: 'Sem o PC, a tela apaga no tempo normal do celular.',
   denied: 'O Android recusou. Desligue a economia de bateria e toque em uma tecla do painel.',
   unsupported: 'Este navegador não permite. Use o Chrome.',
 };
@@ -35,6 +36,12 @@ export class Settings {
   }
 
   close() { this.#sheet.close(); }
+
+  /** Aberto direto pelo convite do painel. Voltar leva aos ajustes, onde a mesma opção continua. */
+  openCertificateGuide() {
+    this.open();
+    this.#showCertificateGuide();
+  }
 
   #stopWatching() {
     clearInterval(this.#timer);

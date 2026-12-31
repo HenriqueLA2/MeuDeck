@@ -1,6 +1,7 @@
 using System.Net;
 using MeuDeck.Core.Certificates;
 using MeuDeck.Core.Images;
+using MeuDeck.Core.Network;
 using MeuDeck.Core.Security;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -9,7 +10,7 @@ namespace MeuDeck.Core.Server;
 
 /// <summary>Rotas usadas pelo painel do celular.</summary>
 internal sealed class PanelEndpoints(
-    string machineName, PanelFiles files, HostPolicy hosts, PairingService pairing, DeviceRegistry devices,
+    string machineName, PanelFiles files, HostPolicy hosts, PairingService pairing, DeviceRegistry devices, PhoneRoutes routes,
     CertificateManager certificates, Func<string, PanelImage?> findImage, DeckHub hub)
 {
     /// <summary>O prefixo __Host- faz o navegador exigir HTTPS e prender o cookie a este endereço.</summary>
@@ -61,8 +62,13 @@ internal sealed class PanelEndpoints(
         await next(context);
     }
 
+    /// <summary>
+    /// É a pergunta que o painel repete enquanto não conecta. Fechar a conexão depois de cada resposta impede que uma
+    /// antiga, de antes de o Chrome esquecer a confirmação da pessoa, continue respondendo no lugar das novas, recusadas.
+    /// </summary>
     private IResult GetSession(HttpContext context)
     {
+        context.Response.Headers.Connection = "close";
         var device = Authenticate(context);
         if (device is not null) SetCookie(context, context.Request.Cookies[CookieName]!);
         return Results.Json(new
@@ -78,7 +84,7 @@ internal sealed class PanelEndpoints(
         if (!PairingService.IsWellFormed(request.Pin)) return Results.BadRequest();
         if (Authenticate(context) is not null) return Results.NoContent();
 
-        switch (pairing.TryPair(request.Pin!, request.Device))
+        switch (pairing.TryPair(request.Pin!, request.Device, routes.Of(context.Connection.LocalIpAddress)))
         {
             case PairingResult.Paired paired:
                 SetCookie(context, paired.Token);
@@ -145,7 +151,8 @@ internal sealed class PanelEndpoints(
             KeepAliveTimeout = TimeSpan.FromSeconds(8),
         });
         await hub.RunAsync(
-            socket, device, context.Connection.RemoteIpAddress ?? IPAddress.None, files.Version, context.RequestAborted);
+            socket, device, context.Connection.RemoteIpAddress ?? IPAddress.None, routes.Of(context.Connection.LocalIpAddress),
+            files.Version, context.RequestAborted);
     }
 
     private PairedDevice? Authenticate(HttpContext context) => devices.Authenticate(context.Request.Cookies[CookieName]);

@@ -54,6 +54,26 @@ describe('edição do painel no celular', { concurrency: false }, () => {
 
   const isAt = (name) => arrive(page, name);
 
+  async function createKey(name) {
+    await page.tap('[aria-label="Nova tecla"]');
+    await page.tap('.offer:has-text("Mostrar um aviso de teste")');
+    await page.fill('.workbench input', name);
+    await page.tap('text=Criar tecla');
+    await page.waitForSelector(editing(name));
+  }
+
+  it('põe cada tecla nova no fim da página, uma depois da outra', async () => {
+    await startEditing();
+    for (const name of ['Primeira', 'Segunda', 'Terceira']) await createKey(name);
+    await settled('Anterior, Tocar, Próxima, Testar conexão, Primeira, Segunda, Terceira');
+
+    // Só olhar as opções de outra tecla também não pode mudar o lugar da próxima.
+    await page.tap(editing('Primeira'));
+    await page.tap('.sheet [aria-label="Fechar"]');
+    await createKey('Quarta');
+    await settled('Anterior, Tocar, Próxima, Testar conexão, Primeira, Segunda, Terceira, Quarta');
+  });
+
   it('cria uma tecla escolhendo a ação, o nome, o ícone e a cor', async () => {
     await pc.command('apps-choose', 'apps');
     await startEditing();

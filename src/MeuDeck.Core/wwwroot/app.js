@@ -1,7 +1,8 @@
 import { Connection } from './connection.js';
 import { Deck } from './deck.js';
 import { storage } from './dom.js';
-import { detectTrust } from './install.js';
+import { Help } from './help.js';
+import { detectTrust, installation } from './install.js';
 import { KeyEditor } from './key-editor.js';
 import { PageEditor } from './page-editor.js';
 import { PinScreen } from './pin.js';
@@ -10,6 +11,7 @@ import { Settings } from './settings.js';
 
 const screen = new DeviceScreen();
 const connection = new Connection();
+const help = new Help();
 const settings = new Settings({
   screen, connection,
   onEdit: () => deck.startEditing(),
@@ -39,10 +41,19 @@ const deck = new Deck({
     page: (id) => pageEditor.open(id),
     newPage: () => pageEditor.create(),
   },
+  onHelp: () => help.open(connection),
   onToggleFullscreen: () => screen.toggleFullscreen(),
   onOpenSettings: () => settings.open(),
 });
 let pinScreen = null;
+let linkPin = takePinFromLink();
+
+/** O QR code leva o PIN depois do "#", parte que o navegador não envia a ninguém. Sai do endereço assim que é lido. */
+function takePinFromLink() {
+  const pin = /^#(\d{6})$/.exec(location.hash)?.[1];
+  if (location.hash) history.replaceState(null, '', location.pathname);
+  return pin;
+}
 
 function showDeck() {
   pinScreen?.destroy();
@@ -51,10 +62,11 @@ function showDeck() {
 }
 
 function showPin(session) {
-  for (const sheet of [settings, keyEditor, pageEditor]) sheet.close();
+  for (const sheet of [help, settings, keyEditor, pageEditor]) sheet.close();
   deck.stopEditing();
   pinScreen?.destroy();
   pinScreen = new PinScreen(session, {
+    pin: linkPin,
     // Só no último dígito: entrar em tela cheia antes moveria as teclas no meio da digitação.
     onSubmit: () => screen.handleTap(),
     onPaired: () => {
@@ -62,10 +74,43 @@ function showPin(session) {
       connection.start();
     },
   });
+  linkPin = null;
   document.body.replaceChildren(pinScreen.element);
 }
 
-connection.addEventListener('state', () => deck.setConnection(connection));
+/**
+ * Sem o certificado instalado, o Chrome esquece a confirmação toda semana. O convite para resolver isso aparece
+ * uma vez, e de novo só se ele esquecer.
+ */
+function inviteToTrust() {
+  const forgot = storage.get('confirmation-lost', false);
+  if (installation.trusted !== false || connection.state !== 'online' || (storage.get('trust-invited', false) && !forgot)) return;
+  const settle = () => {
+    storage.set('trust-invited', true);
+    storage.set('confirmation-lost', false);
+  };
+  deck.showNotice({
+    text: forgot
+      ? 'Para o Chrome não esquecer de novo, instale o certificado do PC.'
+      : 'O Chrome vai repetir o aviso de segurança toda semana. Dá para tirar de vez.',
+    label: 'Ver como',
+    run: () => {
+      settle();
+      settings.openCertificateGuide();
+    },
+    onDismiss: settle,
+  });
+}
+
+connection.addEventListener('state', () => {
+  const isOnline = connection.state === 'online';
+  screen.connected = isOnline;
+  deck.setConnection(connection);
+  if (connection.reason === 'permission') storage.set('confirmation-lost', true);
+  if (!isOnline) return;
+  help.close();
+  inviteToTrust();
+});
 connection.addEventListener('unpaired', ({ detail }) => showPin(detail));
 connection.addEventListener('layout', ({ detail }) => {
   storage.set('layout', detail);
@@ -79,4 +124,6 @@ deck.setLayout(storage.get('layout', []));
 deck.setConnection(connection);
 showDeck();
 connection.start();
-detectTrust();
+detectTrust().then(inviteToTrust);
+// O código lido com o painel já aberto só muda o fim do endereço, e a página não recarrega sozinha.
+addEventListener('hashchange', () => location.reload());

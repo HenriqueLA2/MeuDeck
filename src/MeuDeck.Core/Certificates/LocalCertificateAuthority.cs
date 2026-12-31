@@ -15,6 +15,8 @@ internal static class LocalCertificateAuthority
     private const string LocalHostName = "localhost";
     private const string ServerAuthenticationOid = "1.3.6.1.5.5.7.3.1";
     private const string NameConstraintsOid = "2.5.29.30";
+    /// <summary>O Android recusa certificados de servidor que valem por mais tempo.</summary>
+    private static readonly TimeSpan ServerLifetime = TimeSpan.FromDays(398);
 
     private static readonly IPNetwork[] LocalNetworks =
     [
@@ -44,15 +46,19 @@ internal static class LocalCertificateAuthority
         return request.CreateSelfSigned(now.AddDays(-1), now.AddYears(10));
     }
 
-    public static X509Certificate2 IssueServerCertificate(
-        X509Certificate2 authority, IEnumerable<IPAddress> addresses, DateTimeOffset now)
+    public static X509Certificate2 IssueServerCertificate(X509Certificate2 authority, IPAddress address, DateTimeOffset now)
     {
+        // Presa ao prazo da autoridade. Um relógio atrasado, como o de um PC com a bateria da placa gasta, daria um
+        // certificado já vencido para o celular.
+        var start = Later(now.AddDays(-1), authority.NotBefore);
+        var end = Earlier(start + ServerLifetime, authority.NotAfter);
+
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var request = new CertificateRequest("CN=MeuDeck", key, HashAlgorithmName.SHA256);
 
         var names = new SubjectAlternativeNameBuilder();
         names.AddDnsName(LocalHostName);
-        foreach (var address in addresses) names.AddIpAddress(address);
+        names.AddIpAddress(address);
 
         request.CertificateExtensions.Add(names.Build());
         request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, critical: true));
@@ -65,9 +71,13 @@ internal static class LocalCertificateAuthority
 
         var serial = RandomNumberGenerator.GetBytes(16);
         serial[0] &= 0x7F;
-        using var issued = request.Create(authority, now.AddDays(-1), now.AddDays(397), serial);
+        using var issued = request.Create(authority, start, end, serial);
         return issued.CopyWithPrivateKey(key);
     }
+
+    private static DateTimeOffset Later(DateTimeOffset one, DateTimeOffset other) => one > other ? one : other;
+
+    private static DateTimeOffset Earlier(DateTimeOffset one, DateTimeOffset other) => one < other ? one : other;
 
     /// <summary>
     /// O .NET não tem uma classe para esta extensão, então ela é montada em ASN.1. É preciso listar

@@ -15,25 +15,41 @@ using Microsoft.Extensions.Time.Testing;
 
 namespace MeuDeck.Tests;
 
+/// <summary>O que um teste muda no MeuDeck que vai abrir.</summary>
+internal sealed record TestSetup
+{
+    /// <summary>Pasta de outro teste, para reabrir com os mesmos arquivos.</summary>
+    public string? Folder { get; init; }
+
+    public IReadOnlyList<LanAddress> Addresses { get; init; } = [];
+
+    public ISecretProtector Protector { get; init; } = new ReversingProtector();
+
+    public DateTimeOffset Now { get; init; } = DateTimeOffset.UtcNow;
+
+    public TimeSpan PortPatience { get; init; }
+}
+
 /// <summary>Um MeuDeck completo em pasta temporária, com servidor HTTPS de verdade.</summary>
 internal sealed class TestRuntime : IAsyncDisposable
 {
     private readonly bool _ownsFolder;
 
-    public TestRuntime(string? folder = null, params LanAddress[] addresses) : this(new ReversingProtector(), folder, addresses)
+    public TestRuntime(string? folder = null, params LanAddress[] addresses) : this(new TestSetup { Folder = folder, Addresses = addresses })
     {
     }
 
-    public TestRuntime(ISecretProtector protector, string? folder = null, params LanAddress[] addresses)
+    public TestRuntime(TestSetup setup)
     {
-        _ownsFolder = folder is null;
-        Folder = folder ?? Directory.CreateTempSubdirectory("meudeck-teste-").FullName;
-        Addresses = addresses;
+        _ownsFolder = setup.Folder is null;
+        Folder = setup.Folder ?? Directory.CreateTempSubdirectory("meudeck-teste-").FullName;
+        Addresses = setup.Addresses;
+        Time = new FakeTimeProvider(setup.Now);
         Runtime = new DeckRuntime(new DeckRuntimeOptions
         {
             DataFolder = Folder,
             MachineName = "PC-TESTE",
-            Protector = protector,
+            Protector = setup.Protector,
             Notifier = Notifier,
             CreateSpotifyPlayer = _ => Spotify,
             ReadObsSettings = () => ObsSettings,
@@ -41,11 +57,12 @@ internal sealed class TestRuntime : IAsyncDisposable
             CreateDesktopApps = _ => Desktop,
             OpenAppsInterval = TimeSpan.FromMilliseconds(50),
             DiscoverAddresses = () => Addresses,
+            PortPatience = setup.PortPatience,
             Time = Time,
         });
         Runtime.Networks.Allow(Home);
         // Antes de ligar o servidor, para os testes que só olham o certificado.
-        Runtime.Certificates.TryCover(addresses.Select(address => address.Address));
+        Runtime.Certificates.TryPrepare();
     }
 
     /// <summary>Rede permitida em que os endereços dos testes ficam, salvo quando o teste diz outra.</summary>
@@ -55,7 +72,7 @@ internal sealed class TestRuntime : IAsyncDisposable
 
     public IReadOnlyList<LanAddress> Addresses { get; set; }
 
-    public FakeTimeProvider Time { get; } = new(DateTimeOffset.UtcNow);
+    public FakeTimeProvider Time { get; }
 
     public RecordingNotifier Notifier { get; } = new();
 
@@ -78,6 +95,7 @@ internal sealed class TestRuntime : IAsyncDisposable
         chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
         chain.ChainPolicy.CustomTrustStore.Add(X509CertificateLoader.LoadCertificate(Runtime.Certificates.AuthorityFile));
         chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+        chain.ChainPolicy.VerificationTime = Time.GetUtcNow().UtcDateTime;
         return chain.Build(new X509Certificate2(certificate!));
     }
 

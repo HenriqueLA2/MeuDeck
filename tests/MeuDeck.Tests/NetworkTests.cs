@@ -115,6 +115,73 @@ public sealed class NetworkTests
         Assert.False(test.Runtime.Lan.CanConnect(IPAddress.Parse("10.0.0.77")));
     }
 
+    /// <summary>O roteador deu outro endereço ao PC: o link do celular aponta para onde não há mais ninguém.</summary>
+    [Fact]
+    public async Task Celular_com_o_endereco_antigo_do_pc_e_anunciado_uma_vez_so()
+    {
+        await using var test = new TestRuntime(null, Lan("192.168.0.10"));
+        var devices = test.Runtime.Devices;
+        var route = test.Runtime.Routes.Of(IPAddress.Parse("192.168.0.10"));
+        var (phone, _) = devices.Register("SM-S911B, Android 15", route);
+        devices.Register("Sem rota conhecida");
+        Assert.Empty(devices.TakeLost());
+
+        test.Addresses = [Lan("192.168.0.77")];
+        test.Runtime.Lan.Refresh();
+        Assert.True(test.Runtime.Routes.IsLost(devices.Devices[0]));
+        Assert.Empty(devices.TakeLost()); // pode ser só a rede voltando
+        Assert.Equal([phone.Id], devices.TakeLost().Select(lost => lost.Id));
+        Assert.Empty(devices.TakeLost());
+        Assert.Empty(devices.TakeLost());
+        await using var reopened = new TestRuntime(test.Folder, Lan("192.168.0.77"));
+        Assert.Empty(reopened.Runtime.Devices.TakeLost());
+        Assert.Empty(reopened.Runtime.Devices.TakeLost());
+    }
+
+    [Fact]
+    public async Task Endereco_que_some_por_segundos_ou_notebook_em_outra_rede_nao_vira_aviso()
+    {
+        var work = new LanNetwork("trabalho", "Trabalho");
+        await using var test = new TestRuntime(null, Lan("192.168.0.10"));
+        test.Runtime.Networks.Allow(work);
+        var devices = test.Runtime.Devices;
+        devices.Register("Celular", test.Runtime.Routes.Of(IPAddress.Parse("192.168.0.10")));
+
+        var atWork = new[] { Lan("10.0.0.5") with { Network = work } };
+        foreach (var addresses in new[] { [Lan("192.168.0.77")], [Lan("192.168.0.10")], [Lan("192.168.0.77")], [], atWork, atWork })
+        {
+            test.Addresses = addresses;
+            test.Runtime.Lan.Refresh();
+            Assert.Empty(devices.TakeLost());
+        }
+        // Com o cabo e o Wi-Fi ligados na mesma rede, basta um dos dois endereços continuar lá.
+        test.Addresses = [Lan("192.168.0.77"), Lan("192.168.0.10")];
+        test.Runtime.Lan.Refresh();
+        Assert.False(test.Runtime.Routes.IsLost(devices.Devices[0]));
+    }
+
+    [Fact]
+    public async Task Celular_que_le_o_codigo_de_novo_toma_o_lugar_do_cadastro_antigo()
+    {
+        await using var test = new TestRuntime(null, Lan("192.168.0.10"));
+        var devices = test.Runtime.Devices;
+        var old = test.Runtime.Routes.Of(IPAddress.Parse("192.168.0.10"));
+        var first = devices.Register("SM-S911B, Android 15", old).Device.Id;
+        var other = devices.Register("Pixel 8, Android 16", old).Device.Id;
+
+        // Dois aparelhos do mesmo modelo no endereço atual são dois celulares, e não um repetido.
+        var twin = devices.Register("SM-S911B, Android 15", old).Device.Id;
+        Assert.Equal([first, other, twin], devices.Devices.Select(device => device.Id));
+
+        test.Addresses = [Lan("192.168.0.77")];
+        test.Runtime.Lan.Refresh();
+        var again = devices.Register("SM-S911B, Android 16", test.Runtime.Routes.Of(IPAddress.Parse("192.168.0.77"))).Device.Id;
+        Assert.Equal(3, devices.Devices.Count);
+        Assert.Single(new[] { first, twin }, id => devices.Devices.Any(device => device.Id == id));
+        Assert.Contains(devices.Devices, device => device.Id == other);
+        Assert.Contains(devices.Devices, device => device.Id == again);
+    }
+
     private static LanAddress Lan(string address, bool gateway = true) =>
         new(IPAddress.Parse(address), 24, "Wi-Fi", gateway, TestRuntime.Home);
 }

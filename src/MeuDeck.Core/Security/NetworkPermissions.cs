@@ -8,6 +8,8 @@ namespace MeuDeck.Core.Security;
 /// </summary>
 public sealed class NetworkPermissions(SecurityStore store)
 {
+    private const int MaxAsked = 50;
+
     public IReadOnlyList<LanNetwork> Allowed => store.Networks;
 
     public event Action? Changed;
@@ -18,6 +20,14 @@ public sealed class NetworkPermissions(SecurityStore store)
     {
         store.SetNetworks(networks => [.. networks.Where(known => known.Id != network.Id), network]);
         Changed?.Invoke();
+    }
+
+    /// <summary>Verdadeiro uma única vez por rede: quem ignorou o convite em um café não quer ouvi-lo todo dia.</summary>
+    public bool ShouldAskAbout(LanNetwork network)
+    {
+        if (store.AskedNetworks.Contains(network.Id)) return false;
+        store.SetAskedNetworks([.. store.AskedNetworks.TakeLast(MaxAsked - 1), network.Id]);
+        return true;
     }
 
     public void Remove(string id)

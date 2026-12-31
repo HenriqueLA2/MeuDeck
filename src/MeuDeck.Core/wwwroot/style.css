@@ -366,6 +366,12 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 .status strong, .status span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .status strong { color: var(--text); }
 
+.help { flex: none; min-height: 48px; padding: 0 10px; border-radius: 10px; color: #9dbbff; font-size: 14px; font-weight: 700; }
+.help:active { background: var(--cap); }
+.help svg { display: none; }
+/* Sem conexão, a tela cheia não faz falta, e o texto precisa do espaço. */
+@media (max-width: 400px) { .help:not([hidden]) + .command { display: none; } }
+
 .command {
   flex: none;
   display: grid;
@@ -405,6 +411,27 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 .toast[data-visible] { opacity: 1; transform: none; visibility: visible; }
 .toast[data-kind="error"] { background: #5c1712; color: #ffe2df; }
 .toast button { margin: -8px -10px -8px 0; padding: 10px; border-radius: 8px; color: #9dbbff; font-weight: 700; pointer-events: auto; }
+
+.notice {
+  position: absolute;
+  z-index: 3;
+  inset: auto 0 6px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 4px;
+  max-width: 460px;
+  margin-inline: auto;
+  padding: 12px 6px 12px 18px;
+  border-radius: 14px;
+  background: #2a2e34;
+  box-shadow: 0 8px 30px rgb(0 0 0 / .7);
+}
+.notice p { flex: 1 1 200px; font-size: 14px; line-height: 1.35; }
+.notice .button { padding: 12px 16px; }
+/* Um aviso passageiro ocupa o mesmo lugar e tem a vez. */
+.notice:has(+ .toast[data-visible]), .deck[data-editing] .notice { visibility: hidden; }
 
 /* ---------- PIN ---------- */
 
@@ -694,6 +721,10 @@ button.row:active strong { opacity: .6; }
   }
 
   .deck[data-light="on"] .status { opacity: 0; pointer-events: none; }
+
+  .help { width: 48px; padding: 0; }
+  .help svg { display: block; width: 24px; height: 24px; margin: auto; }
+  .help span { display: none; }
 
   .edit-bar { width: 48px; }
   .edit-bar p, .edit-bar span { display: none; }

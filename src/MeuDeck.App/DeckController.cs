@@ -1,6 +1,7 @@
 using MeuDeck.App.Platform;
 using MeuDeck.Core;
 using MeuDeck.Core.Network;
+using MeuDeck.Core.Security;
 using MeuDeck.Core.Server;
 using Microsoft.Extensions.Logging;
 using Windows.Networking.Connectivity;
@@ -26,10 +27,15 @@ internal enum Readiness
 /// </summary>
 internal sealed class DeckController : IAsyncDisposable
 {
+    private const int WatchesPerRestart = 10;
+    private static readonly TimeSpan WatchInterval = TimeSpan.FromSeconds(30);
+
     private readonly ILogger _logger;
     private readonly SemaphoreSlim _deciding = new(1, 1);
+    private readonly System.Threading.Timer _watch;
     private FirewallReport _firewall = new(null, false, "ainda não conferido");
     private bool _started;
+    private int _watches;
     private string? _unexpectedProblem;
 
     public DeckController(DeckRuntime runtime)
@@ -44,9 +50,10 @@ internal sealed class DeckController : IAsyncDisposable
         runtime.Obs.StateChanged += () => Changed?.Invoke();
         runtime.Apps.Changed += _ => Changed?.Invoke();
         // Depois de receber um IP, o Windows ainda leva alguns segundos para reconhecer a rede. Sem este
-        // aviso, resta a releitura que a janela faz enquanto espera.
+        // aviso, resta a conferência periódica.
         if (!WinApi.Try(() => NetworkInformation.NetworkStatusChanged += OnNetworkStatusChanged))
             _logger.LogWarning("O Windows não vai avisar sobre mudanças de rede.");
+        _watch = new System.Threading.Timer(_ => Watch(), null, WatchInterval, WatchInterval);
     }
 
     public DeckRuntime Runtime { get; }
@@ -70,6 +77,9 @@ internal sealed class DeckController : IAsyncDisposable
 
     public event Action? Changed;
 
+    /// <summary>Estes celulares guardam um endereço que o PC não tem mais: precisam ler o QR code de novo.</summary>
+    public event Action<IReadOnlyList<PairedDevice>>? PhonesLost;
+
     /// <summary>Liga o servidor ou ajusta quem pode alcançá-lo. Nunca depende da thread da janela.</summary>
     public Task ApplyAsync() => Task.Run(ApplySafelyAsync);
 
@@ -92,11 +102,39 @@ internal sealed class DeckController : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        await _watch.DisposeAsync();
         WinApi.Try(() => NetworkInformation.NetworkStatusChanged -= OnNetworkStatusChanged);
         await Runtime.DisposeAsync();
     }
 
     private void OnNetworkStatusChanged(object sender) => Runtime.Lan.RefreshSoon();
+
+    /// <summary>
+    /// O que o Windows nem sempre avisa: que terminou de reconhecer uma rede ou que o firewall mudou. Com tudo
+    /// pronto, só confere se algum celular ficou com um endereço antigo, o que não custa quase nada.
+    /// </summary>
+    private void Watch()
+    {
+        _watches++;
+        switch (Readiness)
+        {
+            case Readiness.Starting:
+                break;
+            case Readiness.Ready:
+                if (Runtime.Devices.TakeLost() is { Count: > 0 } lost) PhonesLost?.Invoke(lost);
+                break;
+            case Readiness.NeedsFirewall or Readiness.FirewallBlocksEverything:
+                _ = ApplyAsync();
+                break;
+            // Religar o servidor escreve várias linhas no registro; a cada 30 segundos, elas esconderiam o motivo.
+            case Readiness.Failed:
+                if (_watches % WatchesPerRestart == 0) _ = ApplyAsync();
+                break;
+            default:
+                Runtime.Lan.RefreshSoon();
+                break;
+        }
+    }
 
     private async Task ApplySafelyAsync()
     {

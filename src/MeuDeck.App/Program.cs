@@ -1,4 +1,6 @@
 using MeuDeck.App.Platform;
+using MeuDeck.Core;
+using MeuDeck.Core.Config;
 
 namespace MeuDeck.App;
 
@@ -12,20 +14,41 @@ internal static class Program
         // Cópia com privilégios de administrador, aberta só para criar a regra do firewall.
         if (args is [Firewall.ElevatedArgument, var port]) return Firewall.RunElevated(port);
 
-        var isStartup = args is [WindowsStartup.Argument];
-        using var instance = SingleInstance.TryAcquire(Application.ProductVersion, showOther: !isStartup);
-        if (instance is null) return 0;
-        WindowsStartup.FollowThisFile();
-
         ApplicationConfiguration.Initialize();
         Application.SetColorMode(SystemColorMode.System);
         var dataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MeuDeck");
         Application.ThreadException += (_, e) => ReportCrash(dataFolder, e.Exception);
         AppDomain.CurrentDomain.UnhandledException += (_, e) => ReportCrash(dataFolder, (Exception)e.ExceptionObject);
 
-        using var app = new TrayApplication(instance, dataFolder, showWindow: !isStartup);
-        Application.Run(app);
+        var isStartup = args is [WindowsStartup.Argument];
+        // Antes de fechar o MeuDeck que já está aberto: se este arquivo é antigo demais, é o outro que continua.
+        if (!TryOpen(() => DeckRuntime.CheckData(dataFolder))) return 1;
+        using var instance = SingleInstance.TryAcquire(Application.ProductVersion, showOther: !isStartup);
+        if (instance is null) return 0;
+
+        TrayApplication app = null!;
+        if (!TryOpen(() => app = new TrayApplication(instance, dataFolder, showWindow: !isStartup))) return 1;
+        WindowsStartup.FollowThisFile();
+        using (app) Application.Run(app);
         return 0;
+    }
+
+    /// <summary>Falso se os arquivos do MeuDeck não podem ser usados agora e a pessoa desistiu de esperar.</summary>
+    private static bool TryOpen(Action open)
+    {
+        while (true)
+        {
+            try
+            {
+                open();
+                return true;
+            }
+            catch (DataFileException problem)
+            {
+                var buttons = problem.CanRetry ? MessageBoxButtons.RetryCancel : MessageBoxButtons.OK;
+                if (MessageBox.Show(problem.Message, "MeuDeck", buttons, MessageBoxIcon.Warning) != DialogResult.Retry) return false;
+            }
+        }
     }
 
     private static void ReportCrash(string dataFolder, Exception exception)

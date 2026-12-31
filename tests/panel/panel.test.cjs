@@ -1,6 +1,10 @@
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const { after, afterEach, before, beforeEach, describe, it } = require('node:test');
-const { TEST_KEY, Pc, launch, launchTrusting, lights, openPhone, pair, typePin, until } = require('./phone.cjs');
+const { chromium } = require('playwright');
+const { PHONE, TEST_KEY, Pc, acceptWarning, launch, launchTrusting, lights, openPhone, pair, typePin, until } = require('./phone.cjs');
 
 const wrongPin = (pc) => (pc.pin === '000000' ? '111111' : '000000');
 const message = (page) => page.textContent('.pin .message');
@@ -31,6 +35,23 @@ describe('painel no celular', { concurrency: false }, () => {
     await page.reload();
     await lights(page, 'on');
     assert.equal(await status(page), 'PC-SALA');
+  });
+
+  it('entra direto pelo QR code, que leva o PIN, e tira o PIN do endereço', async () => {
+    const [oldPin, scanned] = [pc.pin, await openPhone(browser, pc, { pin: pc.pin })];
+    await lights(scanned.page, 'on');
+    assert.equal(new URL(scanned.page.url()).hash, '');
+    await scanned.context.close();
+
+    // Com o painel já aberto na tela do PIN, ler o código só muda o fim do endereço.
+    await page.evaluate((pin) => { location.hash = pin; }, pc.pin);
+    await lights(page, 'on');
+
+    await pc.command('new-pin', 'pin');
+    const late = await openPhone(browser, pc, { pin: oldPin });
+    await late.page.waitForSelector('text=Este QR code é antigo. Digite o PIN que aparece agora no PC.');
+    await pair(late.page, pc);
+    await late.context.close();
   });
 
   it('bloqueia o teclado depois de cinco PINs errados e mostra a contagem', async () => {
@@ -67,6 +88,82 @@ describe('painel no celular', { concurrency: false }, () => {
     await pc.startServer();
     await lights(page, 'on', 6000);
     assert.equal(pc.count('notification'), 0, 'um toque sem conexão não pode ser executado depois');
+  });
+
+  it('explica que o Chrome esqueceu a confirmação e reconecta sem pedir o PIN', async () => {
+    await pair(page, pc);
+    await page.tap('.notice [aria-label="Agora não"]');
+    await page.reload();
+    await lights(page, 'on');
+    await page.waitForTimeout(300);
+    assert.equal(await page.isVisible('.notice'), false, 'o convite dispensado não volta à toa');
+
+    // Outro certificado no mesmo endereço: para o Chrome, é o mesmo que a confirmação ter vencido.
+    await pc.restart((folder) => {
+      const certificates = path.join(folder, 'certificates');
+      for (const name of fs.readdirSync(certificates)) if (name.startsWith('server')) fs.rmSync(path.join(certificates, name));
+    });
+    await page.waitForFunction(() => document.querySelector('.status').textContent === 'O Chrome esqueceu a sua confirmação.');
+    await page.tap('.help:has-text("Reconectar")');
+    await page.waitForSelector('.sheet h2:text-is("Confirme de novo no Chrome")');
+    await page.tap('.sheet .button:text-is("Recarregar")');
+    await acceptWarning(page);
+    await lights(page, 'on');
+
+    await page.tap('.notice:has-text("Para o Chrome não esquecer de novo") .button');
+    await page.waitForSelector('.sheet h2:text-is("Remover o aviso do Chrome")');
+  });
+
+  it('percebe a recusa do Chrome mesmo quando uma conexão antiga ainda responde', async () => {
+    await pair(page, pc);
+    // O pedido comum passa e o WebSocket não abre: é o que acontece quando a confirmação vence no meio do uso.
+    await page.evaluate(() => {
+      const Real = window.WebSocket;
+      window.WebSocket = class extends Real { constructor() { super(`wss://${location.host}/recusado`); } };
+    });
+    await pc.stopServer();
+    await pc.startServer();
+    await page.waitForSelector('.help:has-text("Reconectar")', { timeout: 8000 });
+  });
+
+  it('não culpa o Chrome por um soluço da rede depois que o MeuDeck foi fechado', async () => {
+    await pair(page, pc);
+    await page.clock.install();
+    await pc.stopServer();
+    await lights(page, 'off');
+    // Uma única tentativa que demora, entre outras recusadas na hora.
+    await page.evaluate(() => {
+      const [now, ask] = [performance.now.bind(performance), window.fetch];
+      let [delay, attempts] = [0, 0];
+      performance.now = () => now() + delay;
+      window.fetch = async (...request) => {
+        try { return await ask(...request); } finally {
+          if (++attempts === 2) delay = 2000;
+          window.attempts = attempts;
+        }
+      };
+    });
+    for (let i = 2; i < 9; i++) {
+      await page.clock.fastForward(6000);
+      await page.waitForFunction((count) => window.attempts >= count, i);
+    }
+    assert.equal(await status(page), 'O MeuDeck foi fechado no PC.');
+  });
+
+  it('oferece ajuda se o PC não volta, e a ajuda fecha sozinha quando ele volta', async () => {
+    await pair(page, pc);
+    await page.clock.install();
+    await pc.stopServer();
+    await lights(page, 'off');
+    assert.equal(await page.isVisible('.help'), false, 'quase sempre o painel reconecta antes de alguém precisar');
+    await page.clock.fastForward(13_000);
+    await page.tap('.help:has-text("O que fazer?")');
+    await page.waitForSelector('.sheet h2:text-is("Sem conexão com PC-SALA")');
+    assert.equal(await page.locator('.sheet .button:text-is("Recarregar")').count(), 1);
+    await pc.startServer();
+    await page.waitForSelector('.sheet', { state: 'detached', timeout: 8000 });
+    await lights(page, 'on');
+    assert.equal(await page.isVisible('.help'), false);
   });
 
   it('percebe uma queda silenciosa, em que ninguém avisa que a rede morreu', async () => {
@@ -148,6 +245,21 @@ describe('painel no celular', { concurrency: false }, () => {
       document.dispatchEvent(new Event('visibilitychange'));
     });
     await page.waitForFunction(() => window.requests === 2 && !window.lock.released);
+  });
+
+  it('deixa a tela apagar depois de cinco minutos sem o PC e volta a segurá-la quando ele liga', async () => {
+    const [held, resting] = ['A tela não apaga enquanto o painel estiver aberto.', 'Sem o PC, a tela apaga no tempo normal do celular.'];
+    await pair(page, pc);
+    await page.clock.install();
+    await pc.stopServer();
+    await lights(page, 'off');
+    await page.tap('[aria-label="Ajustes"]');
+    await page.clock.fastForward('04:50');
+    await page.waitForSelector(`text=${held}`);
+    await page.clock.fastForward('00:15');
+    await page.waitForSelector(`text=${resting}`);
+    await pc.startServer();
+    await page.waitForSelector(`text=${held}`, { timeout: 8000 });
   });
 
   it('recarrega o painel quando o PC passa a ter outra versão', async () => {
@@ -283,6 +395,56 @@ describe('painel no celular', { concurrency: false }, () => {
   });
 });
 
+describe('sem o certificado instalado, uma semana depois', { concurrency: false }, () => {
+  it('reconecta com um toque quando a confirmação do Chrome vence no meio do uso', async () => {
+    const pc = await Pc.start();
+    const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'meudeck-perfil-'));
+    const open = async () => {
+      const context = await chromium.launchPersistentContext(profile, { ...PHONE, channel: 'chromium', args: ['--no-proxy-server'] });
+      const [page] = context.pages();
+      await page.goto(pc.url).catch(() => {});
+      return { context, page };
+    };
+    let phone = await open();
+    try {
+      await acceptWarning(phone.page);
+      await phone.page.waitForSelector('.pin');
+      await pair(phone.page, pc);
+      await phone.page.tap('.notice [aria-label="Agora não"]');
+      await phone.context.close();
+
+      // O Chrome anota até quando a confirmação vale. Em vez de esperar 7 dias, o teste adianta essa data.
+      const file = path.join(profile, 'Default', 'Preferences');
+      const preferences = JSON.parse(fs.readFileSync(file, 'utf8'));
+      const [decision] = Object.values(preferences.profile.content_settings.exceptions.ssl_cert_decisions);
+      const [now, sinceYear1601] = [Date.now(), 11644473600000n];
+      const left = Number(BigInt(decision.setting.decision_expiration_time) / 1000n - sinceYear1601) - now;
+      assert.equal(Math.round(left / 86_400_000), 7, 'o guia e o painel dizem que é uma vez por semana');
+      decision.setting.decision_expiration_time = String((BigInt(now + 4000) + sinceYear1601) * 1000n);
+      fs.writeFileSync(file, JSON.stringify(preferences));
+
+      phone = await open();
+      const { context, page } = phone;
+      await lights(page, 'on');
+      await page.waitForTimeout(4500);
+      assert.equal(await status(page), 'PC-SALA', 'quem já está conectado continua');
+      await context.setOffline(true);
+      await lights(page, 'off');
+      await context.setOffline(false);
+
+      await page.tap('.help:has-text("Reconectar")');
+      await page.tap('.sheet .button:text-is("Recarregar")');
+      await acceptWarning(page);
+      await lights(page, 'on');
+      await page.waitForSelector('.notice:has-text("Para o Chrome não esquecer de novo")');
+    } finally {
+      await phone.context.close();
+      fs.rmSync(profile, { recursive: true, force: true });
+      await pc.exit();
+    }
+  });
+});
+
 describe('com o certificado instalado', { concurrency: false }, () => {
   it('abre mesmo com o PC desligado e conecta sozinho quando ele liga', async () => {
     const pc = await Pc.start();
@@ -296,6 +458,7 @@ describe('com o certificado instalado', { concurrency: false }, () => {
       await page.reload();
       await lights(page, 'off');
       assert.equal(await page.locator('.grid .key').count(), 4, 'as últimas teclas conhecidas aparecem apagadas');
+      assert.equal(await page.isVisible('.notice'), false, 'quem já instalou o certificado não recebe o convite');
       await pc.startServer();
       await lights(page, 'on', 8000);
     } finally {
