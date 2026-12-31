@@ -10,6 +10,8 @@ internal sealed class CopiesForm : Form
 {
     private const int ContentWidth = 490;
     private const int DateWidth = 150;
+    /// <summary>Mais que isto não caberia na pergunta, e a pessoa aceitaria um programa sem ver.</summary>
+    private const int MaxStrangers = 10;
     private const string Filter = $"Cópia do painel do MeuDeck (*{PanelCopy.Extension})|*{PanelCopy.Extension}";
 
     private readonly DeckRuntime _runtime;
@@ -141,6 +143,11 @@ internal sealed class CopiesForm : Form
         }
 
         var adapted = CopyAdapter.Adapt(copy, await ReadInstalledAsync(), _runtime.Apps.All, IsLocalProgram);
+        if (adapted.Strangers.Count > MaxStrangers)
+        {
+            Explain($"Este arquivo traz {adapted.Strangers.Count} programas que não estão no Menu Iniciar. Adicione-os antes em Escolher aplicativos e abra o arquivo de novo.");
+            return;
+        }
         List<string> text = [$"{Summarize(copy)}, de {FormatDate(copy.SavedAt).ToLowerInvariant()}. O painel de agora também fica guardado nesta lista."];
         if (adapted.Missing.Count > 0)
             text.Add($"Não encontrei neste PC: {string.Join(", ", adapted.Missing)}. As teclas deles ficam apagadas; no celular, dá para trocar a ação delas ou excluí-las.");

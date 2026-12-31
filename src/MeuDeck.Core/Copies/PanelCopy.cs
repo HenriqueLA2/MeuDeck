@@ -17,6 +17,7 @@ public sealed record PanelCopy(int Version, DateTimeOffset SavedAt, DeckConfig P
     private const int CurrentVersion = 1;
     /// <summary>Muito além de um painel cheio de ícones: evita ler por engano um arquivo enorme.</summary>
     private const long MaxBytes = 30 * 1024 * 1024;
+    private const int MaxNameLength = 60;
 
     public static PanelCopy Create(DateTimeOffset savedAt, DeckConfig panel, IReadOnlyList<CopiedApp> apps) =>
         new(CurrentVersion, savedAt, panel, apps);
@@ -38,7 +39,12 @@ public sealed record PanelCopy(int Version, DateTimeOffset SavedAt, DeckConfig P
             if (copy.Panel.Pages.Any(page => page is null || page.Buttons.Any(button => button is null))) throw NotACopy();
             // O identificador dá nome ao arquivo do ícone. Um inventado poderia apontar para fora da pasta.
             if (copy.Apps.Any(app => app is null || !Guid.TryParseExact(app.Id, "N", out _))) throw NotACopy();
-            return copy with { Panel = ConfigUpgrade.Apply(copy.Panel) };
+            // Os nomes dos aplicativos entram na pergunta feita à pessoa: não podem trazer linhas inteiras de texto.
+            return copy with
+            {
+                Panel = ConfigUpgrade.Apply(copy.Panel),
+                Apps = [.. copy.Apps.Select(app => app with { Name = CleanText.OneLine(app.Name, MaxNameLength) ?? "Sem nome" })],
+            };
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException)
         {

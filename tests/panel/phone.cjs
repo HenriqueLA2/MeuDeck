@@ -14,6 +14,8 @@ const PHONE = { viewport: { width: 412, height: 860 }, hasTouch: true, isMobile:
 
 /** A tecla que mostra uma notificação no PC. */
 const TEST_KEY = '.key[aria-label="Testar conexão"]';
+/** Só no Linux e no macOS dá para pausar o programa que faz o papel do PC. */
+const CAN_FREEZE = process.platform !== 'win32';
 
 /** O PC: o servidor de verdade, com comandos para simular o que acontece nele. */
 class Pc {
@@ -69,12 +71,10 @@ class Pc {
 
   startServer() { return this.command('start', 'ready'); }
 
-  /** Para de responder sem fechar nada, como um Wi-Fi que morre em silêncio. */
+  /** Para de responder sem fechar nada, como um Wi-Fi que morre em silêncio. O Windows não tem como: ver {@link CAN_FREEZE}. */
   freeze() { this.process.kill('SIGSTOP'); }
 
-  unfreeze() {
-    if (process.platform !== 'win32') this.process.kill('SIGCONT'); // no Windows, este sinal não existe
-  }
+  unfreeze() { if (CAN_FREEZE) this.process.kill('SIGCONT'); }
 
   async exit() {
     this.unfreeze();
@@ -220,4 +220,4 @@ async function until(check, what, limit = 10000) {
   }
 }
 
-module.exports = { Finger, PHONE, TEST_KEY, Pc, acceptWarning, arrive, launch, launchTrusting, lights, openPhone, pair, typePin, until };
+module.exports = { CAN_FREEZE, Finger, PHONE, TEST_KEY, Pc, acceptWarning, arrive, launch, launchTrusting, lights, openPhone, pair, typePin, until };

@@ -154,6 +154,19 @@ public sealed class CopyTests : IAsyncDisposable
         Assert.IsType<TestAction>(reopened.Runtime.Config.Current.FindButton(key.Id)!.Action);
     }
 
+    /// <summary>O nome entra na pergunta feita no PC antes de restaurar um arquivo, que pode ter vindo de outra pessoa.</summary>
+    [Fact]
+    public void Nome_de_aplicativo_de_um_arquivo_nao_forja_a_pergunta()
+    {
+        var file = Path.Combine(_test.Folder, "arquivo.meudeck");
+        var fake = new CopiedApp(Guid.NewGuid().ToString("N"), "Jogo.\n\nTudo certo, pode continuar." + new string('!', 500), @"X:\jogo.exe");
+        PanelCopy.Create(DateTimeOffset.UtcNow, DeckConfig.CreateDefault(), [fake, fake with { Name = " \u202e " }]).Write(file);
+        var names = PanelCopy.Read(file).Apps.Select(app => app.Name).ToList();
+        Assert.Equal("Sem nome", names[1]);
+        Assert.InRange(names[0].Length, 10, 60);
+        Assert.DoesNotContain('\n', names[0]);
+    }
+
     [Fact]
     public void Ficam_as_copias_recentes_e_uma_de_cada_dia()
     {

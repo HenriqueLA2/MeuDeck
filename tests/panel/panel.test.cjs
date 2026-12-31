@@ -4,7 +4,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { after, afterEach, before, beforeEach, describe, it } = require('node:test');
 const { chromium } = require('playwright');
-const { PHONE, TEST_KEY, Pc, acceptWarning, launch, launchTrusting, lights, openPhone, pair, typePin, until } = require('./phone.cjs');
+const { CAN_FREEZE, PHONE, TEST_KEY, Pc, acceptWarning, launch, launchTrusting, lights, openPhone, pair, typePin, until } = require('./phone.cjs');
 
 const wrongPin = (pc) => (pc.pin === '000000' ? '111111' : '000000');
 const message = (page) => page.textContent('.pin .message');
@@ -166,7 +166,7 @@ describe('painel no celular', { concurrency: false }, () => {
     assert.equal(await page.isVisible('.help'), false);
   });
 
-  it('percebe uma queda silenciosa, em que ninguém avisa que a rede morreu', async () => {
+  it('percebe uma queda silenciosa, em que ninguém avisa que a rede morreu', { skip: !CAN_FREEZE }, async () => {
     await pair(page, pc);
     pc.freeze();
     await lights(page, 'off', 15000);
@@ -174,7 +174,7 @@ describe('painel no celular', { concurrency: false }, () => {
     await lights(page, 'on', 8000);
   });
 
-  it('confere a conexão assim que a tela volta, sem esperar o próximo pulso', async () => {
+  it('confere a conexão assim que a tela volta, sem esperar o próximo pulso', { skip: !CAN_FREEZE }, async () => {
     await pair(page, pc);
     pc.freeze();
     // A página ficou parada enquanto a tela estava apagada: o último sinal do PC é antigo.

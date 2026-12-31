@@ -102,8 +102,15 @@ function Submit-File($path) {
         (New-Condition $type ([Windows.Automation.ControlType]::Edit)),
         [Windows.Automation.OrCondition]::new((New-Condition $id '1001'), (New-Condition $id '1148')))
     $isButton = [Windows.Automation.AndCondition]::new((New-Condition $type ([Windows.Automation.ControlType]::Button)), (New-Condition $id '1'))
-    Wait-Until { (Find-Window 'MeuDeck').FindFirst('Descendants', $isField) } 'a janela do Windows para escolher o arquivo'
-    (Find-Window 'MeuDeck').FindFirst('Descendants', $isField).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($path)
+    Wait-Until {
+        $field = (Find-Window 'MeuDeck').FindFirst('Descendants', $isField)
+        if (-not $field) { return $false }
+        # Enquanto termina de abrir, a janela troca o que foi escrito pelo nome que ela sugere.
+        $text = $field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+        $text.SetValue($path)
+        Start-Sleep 1
+        $text.Current.Value -eq $path
+    } 'a janela do Windows aceitar o nome do arquivo'
     (Find-Window 'MeuDeck').FindFirst('Descendants', $isButton).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
 
