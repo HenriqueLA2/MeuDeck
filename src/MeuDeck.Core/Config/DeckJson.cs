@@ -20,6 +20,19 @@ internal static class DeckJson
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase, allowIntegerValues: false) },
     };
 
+    /// <summary>Para olhar um arquivo antes de lê-lo de verdade, com a mesma tolerância.</summary>
+    public static readonly JsonDocumentOptions Tolerant = new()
+    {
+        AllowTrailingCommas = File.AllowTrailingCommas, CommentHandling = File.ReadCommentHandling,
+    };
+
+    /// <summary>A versão do formato, que todo arquivo do MeuDeck guarda em "version". Sem ela, zero.</summary>
+    public static int VersionOf(JsonElement root) =>
+        root.ValueKind == JsonValueKind.Object && root.TryGetProperty("version", out var found)
+            && found.ValueKind == JsonValueKind.Number && found.TryGetInt32(out var version)
+            ? version
+            : 0;
+
     /// <summary>Mensagens trocadas com o celular.</summary>
     public static readonly JsonSerializerOptions Wire = new(JsonSerializerDefaults.Web)
     {

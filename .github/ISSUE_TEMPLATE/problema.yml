@@ -1,0 +1,31 @@
+name: Algo não funciona
+description: Conte o que aconteceu com o MeuDeck.
+labels: [bug]
+body:
+  - type: textarea
+    id: problema
+    attributes:
+      label: O que aconteceu?
+      description: O que você fez, o que esperava e o que apareceu. Fotos da tela ajudam.
+    validations:
+      required: true
+  - type: input
+    id: versao
+    attributes:
+      label: Versão do MeuDeck
+      description: Aparece no canto de baixo da janela do programa.
+      placeholder: 1.2.0
+    validations:
+      required: true
+  - type: input
+    id: celular
+    attributes:
+      label: Celular e navegador
+      placeholder: Galaxy S23, Android 15, Chrome
+  - type: textarea
+    id: diagnostico
+    attributes:
+      label: Diagnóstico (opcional)
+      description: >-
+        No menu do ícone, ao lado do relógio, use "Copiar diagnóstico" e cole aqui. Leia antes de enviar: esta página é
+        pública, e o texto mostra os nomes e endereços da sua rede, dos celulares e dos aplicativos do painel.

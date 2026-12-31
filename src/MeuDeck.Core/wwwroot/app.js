@@ -14,6 +14,7 @@ const connection = new Connection();
 const help = new Help();
 const settings = new Settings({
   screen, connection,
+  getDeck: () => deck,
   onEdit: () => deck.startEditing(),
   onUnpaired: () => location.reload(),
 });

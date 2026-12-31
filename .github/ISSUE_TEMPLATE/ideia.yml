@@ -1,0 +1,11 @@
+name: Tenho uma ideia
+description: Sugira algo novo para o MeuDeck.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: ideia
+    attributes:
+      label: O que você gostaria de fazer com o MeuDeck?
+      description: Conte a situação em que isso ajudaria. O celular só pode disparar ações que o próprio MeuDeck oferece.
+    validations:
+      required: true

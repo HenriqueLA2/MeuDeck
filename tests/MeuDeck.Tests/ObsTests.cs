@@ -303,6 +303,24 @@ public sealed class ObsTests : IAsyncLifetime
         Assert.Equal(["Início", "Jogo", "Câmera"], SceneNames(test));
     }
 
+    /// <summary>Uma cópia antiga traz as cenas daquele dia. Com o OBS aberto, o painel volta a combinar com ele.</summary>
+    [Fact]
+    public async Task Restaurar_uma_copia_acerta_as_cenas_com_o_obs_de_agora()
+    {
+        var copy = _test.Runtime.Copies.TakeCopy();
+        await _obs.DeleteAsync("Câmera");
+        await _obs.SetScenesAsync("Início", "Jogo", "Intervalo");
+        string[] current = ["Início", "Jogo", "Intervalo"];
+        await UntilAsync(() => SceneNames().SequenceEqual(current));
+
+        List<string> seen = [];
+        _test.Runtime.Config.Changed += config => seen.Add(string.Join(", ", config.Pages[0].Buttons.Where(b => b.Action is ObsSceneAction).Select(b => b.Name)));
+        _test.Runtime.Restore(copy);
+        await UntilAsync(() => SceneNames().SequenceEqual(current));
+        Assert.Equal("Início, Jogo, Câmera", seen[0]); // a cópia entrou inteira, e só depois veio o acerto
+        Assert.Equal("Início", ActiveButton());
+    }
+
     [Fact]
     public async Task Senha_errada_e_informada_e_a_correta_reconecta_na_hora()
     {
@@ -322,10 +340,15 @@ public sealed class ObsTests : IAsyncLifetime
         Assert.Null(_test.Runtime.ObsConfiguration.Manual);
     }
 
-    private string? ActiveButton() =>
-        _test.Runtime.Config.Current.Pages[0].Buttons
-            .Where(button => button.Action is ObsSceneAction)
-            .SingleOrDefault(button => StateOf(button.Name).Active == true)?.Name;
+    /// <summary>A cena em destaque, ou nulo. No instante de uma troca, dá para ver a antiga e a nova: vêm as duas.</summary>
+    private string? ActiveButton()
+    {
+        var states = _test.Runtime.Live.Buttons;
+        var active = _test.Runtime.Config.Current.Pages[0].Buttons
+            .Where(button => button.Action is ObsSceneAction && states.TryGetValue(button.Id, out var state) && state.Active == true)
+            .Select(button => button.Name).ToList();
+        return active.Count == 0 ? null : string.Join(" e ", active);
+    }
 
     private ButtonState StateOf(string name) => _test.Runtime.Live.Buttons[FindScene(_test, name)!.Id];
 

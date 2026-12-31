@@ -1,4 +1,5 @@
 using MeuDeck.Core.Config;
+using MeuDeck.Core.Copies;
 using MeuDeck.Core.Images;
 using Microsoft.Extensions.Logging;
 
@@ -44,6 +45,9 @@ public sealed class AllowedApps
     /// <summary>O que se perdeu ao abrir o arquivo, em uma frase para a pessoa, ou nulo.</summary>
     public string? Loss => _file.Loss;
 
+    /// <summary>Algum aplicativo vai sair da lista. Ainda dá para guardar como ela era.</summary>
+    public event Action? Shrinking;
+
     public event Action<AppsChange>? Changed;
 
     public AllowedApp? Find(string id) => All.FirstOrDefault(app => app.Id == id);
@@ -57,6 +61,7 @@ public sealed class AllowedApps
     public void Choose(IReadOnlyList<AppChoice> choices)
     {
         var before = All;
+        if (before.Any(app => choices.All(choice => !choice.Target.Equals(app.Target, StringComparison.OrdinalIgnoreCase)))) Shrinking?.Invoke();
         List<AllowedApp> after = [];
         Directory.CreateDirectory(_iconFolder);
         foreach (var choice in choices.DistinctBy(choice => choice.Target, StringComparer.OrdinalIgnoreCase))
@@ -78,6 +83,30 @@ public sealed class AllowedApps
             "Aplicativos permitidos: {Total} ({Novos} a mais, {Retirados} a menos).",
             after.Count, change.Added.Count, change.Removed.Count);
         Changed?.Invoke(change);
+    }
+
+    /// <summary>A lista e os ícones, para uma cópia do painel.</summary>
+    public IReadOnlyList<CopiedApp> Copy() => [.. All.Select(app => new CopiedApp(app.Id, app.Name, app.Target, IconOf(app.Id)?.Content))];
+
+    /// <summary>
+    /// Volta à lista de uma cópia. Os identificadores são os de lá, para combinar com as teclas dela, e por isso
+    /// ninguém aqui ganha nem perde teclas.
+    /// </summary>
+    public void Restore(IReadOnlyList<CopiedApp> copied)
+    {
+        var before = All;
+        List<AllowedApp> after = [.. copied.DistinctBy(app => app.Id).Select(app => new AllowedApp(app.Id, app.Name, app.Target))];
+        Directory.CreateDirectory(_iconFolder);
+        foreach (var app in copied)
+        {
+            if (app.Icon is { } icon && PanelImage.TryCreate(icon) is not null) File.WriteAllBytes(IconPath(app.Id), icon);
+        }
+        _file.Save(new AppsFile(AppsFile.CurrentVersion, after));
+        All = after;
+        _icons = ReadIcons();
+        foreach (var app in before.Where(app => after.TrueForAll(current => current.Id != app.Id))) File.Delete(IconPath(app.Id));
+        _logger.LogInformation("Lista de aplicativos restaurada, com {Total}.", after.Count);
+        Changed?.Invoke(new AppsChange([], []));
     }
 
     private string IconPath(string appId) => Path.Combine(_iconFolder, appId + ".png");

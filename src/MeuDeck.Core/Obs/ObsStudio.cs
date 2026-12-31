@@ -24,6 +24,8 @@ public sealed class ObsStudio(Func<ObsSettings> readSettings, TimeSpan retryDela
     private Task _running = Task.CompletedTask;
     private volatile CancellationTokenSource? _attempt;
     private volatile ObsConnection? _connection;
+    /// <summary>Pediram para começar de novo, e a resposta ainda não chegou.</summary>
+    private bool _isRestarting;
 
     public ObsState State { get; private set; } = ObsState.Without(ObsStatus.NotFound);
 
@@ -40,7 +42,10 @@ public sealed class ObsStudio(Func<ObsSettings> readSettings, TimeSpan retryDela
 
     public void Start() => _running = Task.Run(RunAsync);
 
-    /// <summary>Tenta de novo agora, por exemplo depois de mudar a porta ou a senha.</summary>
+    /// <summary>
+    /// Começa de novo agora, por exemplo depois de mudar a porta ou a senha. <see cref="StateChanged"/> acontece mesmo
+    /// que o OBS responda o mesmo de antes: quem ouve pode ter mudado, como um painel que veio de uma cópia.
+    /// </summary>
     public void Reconnect()
     {
         try
@@ -84,7 +89,7 @@ public sealed class ObsStudio(Func<ObsSettings> readSettings, TimeSpan retryDela
             }
             catch (Exception) when (attempt.IsCancellationRequested)
             {
-                // Mudaram as configurações, ou o app está fechando.
+                _isRestarting = true; // ou o app está fechando, e tanto faz
             }
             catch (Exception ex)
             {
@@ -251,7 +256,8 @@ public sealed class ObsStudio(Func<ObsSettings> readSettings, TimeSpan retryDela
 
     private void Publish(ObsState state)
     {
-        if (state == State) return;
+        if (state == State && !_isRestarting) return;
+        _isRestarting = false;
         if (state.Status != State.Status) logger.LogInformation("OBS {Situacao}.", state.Description);
         State = state;
         StateChanged?.Invoke();

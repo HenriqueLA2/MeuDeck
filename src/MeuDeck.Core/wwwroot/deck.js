@@ -1,4 +1,4 @@
-import { h, vibrateError } from './dom.js';
+import { h, storage, vibrateError } from './dom.js';
 import { KeyDrag } from './drag.js';
 import { icon } from './icons.js';
 import { Key } from './key.js';
@@ -7,6 +7,7 @@ import { Pages } from './pages.js';
 const TOAST_TIME = 3500;
 const UNDO_TIME = 7000;
 const HELP_AFTER = 12000;
+const MAX_HOLD_TIPS = 3;
 
 const OFFLINE_TEXT = {
   'no-wifi': 'O celular está sem Wi-Fi.',
@@ -28,6 +29,8 @@ export class Deck {
   #nowPlaying = null;
   #pcName = null;
   #isEditing = false;
+  /** A edição foi aberta segurando uma tecla, e nada mudou desde então. */
+  #isUnintended = false;
   #backGesture = null;
   #options;
   #pages;
@@ -52,6 +55,7 @@ export class Deck {
     this.#options = { press, edit, open };
     this.#pages = new Pages({
       onAddKey: (page) => {
+        this.#isUnintended = false;
         this.startEditing();
         if (this.#isEditing) open.newKey(page.id);
       },
@@ -78,8 +82,12 @@ export class Deck {
       layer: this.element,
       trash,
       isEditing: () => this.#isEditing,
+      canHold: () => this.holdToEdit,
       canStart: () => this.#canEdit(),
-      onStart: () => this.startEditing(),
+      onStart: () => {
+        this.startEditing();
+        this.#isUnintended = this.#isEditing;
+      },
       onTap: (key) => this.#tap(key),
       onMove: (key, page, next) => this.edit({ kind: 'moveButtons', ids: [key.button.id], page: page.id, before: next?.button.id }),
       onDelete: (key) => this.deleteKey(key.button.id),
@@ -88,6 +96,11 @@ export class Deck {
   }
 
   get isEditing() { return this.#isEditing; }
+
+  /** Segurar uma tecla abre a edição? Cada celular escolhe. */
+  get holdToEdit() { return storage.get('hold-to-edit', true); }
+
+  set holdToEdit(value) { storage.set('hold-to-edit', value); }
 
   /** As páginas como o PC informou por último. */
   get layout() { return this.#layout; }
@@ -171,11 +184,26 @@ export class Deck {
     this.#setEditing(false);
     this.#backGesture?.destroy();
     this.#backGesture = null;
+    if (this.#isUnintended) this.#offerLock();
+    this.#isUnintended = false;
+  }
+
+  /** Quem segurou uma tecla e saiu sem mudar nada talvez não quisesse a edição. */
+  #offerLock() {
+    const tips = storage.get('hold-tips', 0);
+    if (tips >= MAX_HOLD_TIPS) return;
+    storage.set('hold-tips', tips + 1);
+    const run = () => {
+      this.holdToEdit = false;
+      this.toast('Pronto. Para editar, abra Ajustes.');
+    };
+    this.toast('Segurar uma tecla abre a edição.', { action: { label: 'Desligar', run } });
   }
 
   /** Pede uma mudança ao PC. Se ele recusar, o painel volta a ser como era e a pessoa fica sabendo. */
   async edit(change) {
     const result = await this.#options.edit(change);
+    this.#isUnintended = false;
     if (result.ok) return result;
     vibrateError();
     this.toast(result.message, { kind: 'error' });
@@ -193,6 +221,7 @@ export class Deck {
 
   /** Mostra uma tecla ou uma página que acabou de mudar. */
   reveal(id) {
+    this.#isUnintended = false;
     const key = this.#keys.find(({ button }) => button.id === id);
     const page = key && this.#pages.pageOf(key);
     this.#pages.show(page?.id ?? id);
@@ -273,8 +302,12 @@ export class Deck {
   }
 
   #tap(key) {
-    if (this.#isEditing) this.#options.open.key(key.button, this.#pages.pageOf(key).id);
-    else key.run(() => this.#press(key.button));
+    if (!this.#isEditing) {
+      key.run(() => this.#press(key.button));
+      return;
+    }
+    this.#isUnintended = false;
+    this.#options.open.key(key.button, this.#pages.pageOf(key).id);
   }
 
   async #press(button) {

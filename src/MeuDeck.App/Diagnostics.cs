@@ -15,6 +15,7 @@ internal static class Diagnostics
             .AppendLine($"Sistema: {RuntimeInformation.OSDescription}, {RuntimeInformation.FrameworkDescription}")
             .AppendLine($"Situação: {controller.Readiness}")
             .AppendLine($"Inicia com o Windows: {(WindowsStartup.IsEnabled ? "sim" : "não")}")
+            .AppendLine($"Avisa sobre versão nova: {(runtime.Updates!.IsEnabled ? "sim" : "não")}; mais nova: {runtime.Updates.Available?.Name ?? "nenhuma"}")
             .AppendLine($"Servidor: {runtime.Server.Status}, porta {runtime.Server.Port}")
             .AppendLine($"Firewall: {controller.FirewallDetails}")
             .AppendLine("Redes: " + JoinOrNone(runtime.Lan.Addresses.Select(lan =>

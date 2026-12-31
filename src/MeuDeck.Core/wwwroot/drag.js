@@ -3,6 +3,8 @@ import { h, vibrate } from './dom.js';
 /** Quanto segurar para levantar a tecla, na edição e fora dela. */
 const LIFT_AFTER = 180;
 const EDIT_AFTER = 600;
+/** Depois de um toque mais longo que isto, o Android não manda o clique: quem age é este módulo. */
+const LONG_TOUCH = 350;
 /** Quanto o dedo pode escorregar enquanto segura, em pixels. */
 const SLOP = 10;
 /** Faixa junto das bordas que passa de página ou rola a que está na tela. */
@@ -14,7 +16,8 @@ const LAND = { duration: 150, easing: 'ease-out' };
 
 /**
  * Arrastar teclas: segurar levanta, mover abre espaço entre as outras e soltar guarda. Fora da edição,
- * segurar por mais tempo entra nela já com a tecla na mão, como na tela inicial do Android.
+ * segurar por mais tempo entra nela já com a tecla na mão, como na tela inicial do Android. Quem não quer
+ * correr esse risco no meio de uma live desliga a opção, e segurar passa a ser só um toque demorado.
  */
 export class KeyDrag {
   #pages;
@@ -26,14 +29,15 @@ export class KeyDrag {
   /**
    * @param layer Onde a tecla levantada flutua.
    * @param trash Onde soltar exclui.
+   * @param canHold Diz se segurar abre a edição neste celular.
    * @param canStart Diz se dá para começar a editar agora.
-   * @param onTap A tecla foi levantada e solta sem sair do lugar: era só um toque demorado.
+   * @param onTap A tecla foi solta sem sair do lugar: era só um toque demorado.
    * @param onMove Recebe a tecla, a página e a tecla que ficou logo depois.
    * @param onEnd A tecla foi solta. Diz se houve mudança e se o sistema interrompeu o gesto.
    */
-  constructor(pages, { layer, trash, isEditing, canStart, onStart, onTap, onMove, onDelete, onEnd }) {
+  constructor(pages, { layer, trash, isEditing, canHold, canStart, onStart, onTap, onMove, onDelete, onEnd }) {
     this.#pages = pages;
-    this.#options = { layer, trash, isEditing, canStart, onStart, onTap, onMove, onDelete, onEnd };
+    this.#options = { layer, trash, isEditing, canHold, canStart, onStart, onTap, onMove, onDelete, onEnd };
     const { strip } = pages;
     strip.addEventListener('pointerdown', (event) => this.#press(event));
     strip.addEventListener('pointermove', (event) => { if (this.#isOurs(event)) this.#follow(event); });
@@ -57,10 +61,21 @@ export class KeyDrag {
     this.#dropped = false;
     this.#letGo();
     const element = target.closest('.cap');
-    const key = this.#pages.current?.keys.find((candidate) => candidate.element === element);
-    if (!key) return;
-    const timer = setTimeout(() => this.#lift(), this.#options.isEditing() ? LIFT_AFTER : EDIT_AFTER);
-    this.#hold = { key, pointerId, x, y, timer };
+    const key = this.#pages.current?.keys.find((candidate) => candidate.element === element) ?? null;
+    const isEditing = this.#options.isEditing();
+    if (!key && isEditing) return; // o "+" cuida do próprio toque
+    const canLift = isEditing || this.#options.canHold();
+    const timer = canLift && setTimeout(() => (key ? this.#lift() : this.#startEmpty()), isEditing ? LIFT_AFTER : EDIT_AFTER);
+    this.#hold = { key, pointerId, x, y, timer, since: performance.now() };
+  }
+
+  /** Seguraram um lugar vazio: abre a edição, onde o "+" espera por uma tecla nova. */
+  #startEmpty() {
+    this.#hold = null;
+    if (!this.#options.canStart()) return;
+    vibrate(15);
+    this.#dropped = true; // soltar o dedo não pode valer como um toque no "+" que acabou de surgir ali
+    this.#options.onStart();
   }
 
   #letGo() {
@@ -152,8 +167,14 @@ export class KeyDrag {
   }
 
   #release({ cancelled = false } = {}) {
+    const held = this.#hold;
     this.#letGo();
-    if (!this.#lifted) return;
+    if (!this.#lifted) {
+      if (!held?.key || cancelled || performance.now() - held.since < LONG_TOUCH) return;
+      this.#dropped = true; // se o navegador mandar o clique mesmo assim, ele não conta de novo
+      this.#options.onTap(held.key);
+      return;
+    }
     const { key, ghost, timer, zone, from, isStart, hasMoved } = this.#lifted;
     clearTimeout(timer);
     this.#lifted = null;

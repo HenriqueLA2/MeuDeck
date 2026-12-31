@@ -2,6 +2,22 @@
 
 O que está escrito aqui para cada versão aparece na página dela em [Releases](https://github.com/HenriqueLA2/MeuDeck/releases). Cada parágrafo fica em uma linha só, porque lá as quebras de linha aparecem.
 
+## 1.2.0
+
+Agora dá para voltar atrás dias depois, levar o painel para outro PC e saber quando sai uma versão nova.
+
+- **Cópias de segurança:** antes de uma mudança, o MeuDeck guarda sozinho como o painel estava. Escolha uma data e volte a ela, ou salve em um arquivo e abra em outro PC.
+- **Versão nova:** o programa avisa quando sai uma e mostra de onde baixar. Para isso, pergunta ao GitHub uma vez por dia, sem dizer nada sobre você. Dá para desligar na janela.
+- **Segurar para editar:** nos Ajustes do celular, dá para desligar isso e não abrir a edição sem querer no meio de uma live.
+- Segurar um lugar vazio do painel também abre a edição.
+- Um toque um pouco mais demorado em uma tecla podia não fazer nada em alguns celulares. Agora ela sempre age.
+- O guia diz o que é preciso para usar, como conferir o arquivo baixado e o que fazer com antivírus, VPN e roteador.
+- O programa não precisa mais extrair nada para a pasta temporária ao abrir.
+
+Se você ainda usa a 1.0.0, esta versão traz também as [correções da 1.1.0](https://github.com/HenriqueLA2/MeuDeck/blob/main/CHANGELOG.md#110).
+
+**Para atualizar:** no ícone ao lado do relógio, clique em **Sair**, salve o `MeuDeck.exe` novo no lugar do antigo e abra. PIN, celulares e teclas continuam. **Para instalar** pela primeira vez, siga o [passo a passo](https://github.com/HenriqueLA2/MeuDeck#instalar).
+
 ## 1.1.0
 
 Reconectar ficou mais fácil, e o MeuDeck protege melhor o que você montou. Quem usa a 1.0.0 deve atualizar.

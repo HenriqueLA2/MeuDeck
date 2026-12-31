@@ -86,11 +86,26 @@ function Invoke-InWindow($name, $title = 'MeuDeck') {
 function Confirm-Question($answer) {
     $isAnswer = [Windows.Automation.AndCondition]::new(
         (New-Condition ([Windows.Automation.AutomationElement]::NameProperty) $answer),
-        (New-Condition ([Windows.Automation.AutomationElement]::ControlTypeProperty) ([Windows.Automation.ControlType]::Button)))
+        (New-Condition ([Windows.Automation.AutomationElement]::ControlTypeProperty) ([Windows.Automation.ControlType]::Button)),
+        (New-Condition ([Windows.Automation.AutomationElement]::IsEnabledProperty) $true)) # a janela por trás fica parada
     Wait-Until { (Find-Window 'MeuDeck').FindFirst('Descendants', $isAnswer) } "a pergunta com o botão `"$answer`" aparecer"
     Save-Screen "pergunta-$answer"
     (Find-Window 'MeuDeck').FindFirst('Descendants', $isAnswer).GetCurrentPattern(
         [Windows.Automation.InvokePattern]::Pattern).Invoke()
+}
+
+# As janelas de salvar e de abrir são as do Windows, e só levam a sério um nome digitado no teclado.
+function Submit-File($path) {
+    $id = [Windows.Automation.AutomationElement]::AutomationIdProperty
+    $isField = [Windows.Automation.AndCondition]::new(
+        (New-Condition ([Windows.Automation.AutomationElement]::ControlTypeProperty) ([Windows.Automation.ControlType]::Edit)),
+        [Windows.Automation.OrCondition]::new((New-Condition $id '1001'), (New-Condition $id '1148')))
+    Wait-Until {
+        $field = (Find-Window 'MeuDeck').FindFirst('Descendants', $isField)
+        $field -and $field.Current.HasKeyboardFocus
+    } 'a janela do Windows para escolher o arquivo'
+    Start-Sleep 1
+    [Windows.Forms.SendKeys]::SendWait("^a$path{ENTER}")
 }
 
 function Get-Front { [Win32.User]::GetForegroundWindow() }
@@ -223,6 +238,9 @@ try {
     node "$PSScriptRoot/../panel/smoke.cjs" $pin "https://${address}:8443" $obsPassword
     Assert ($LASTEXITCODE -eq 0) 'um navegador pareia, conecta e usa os botões pelo endereço da rede'
     Save-Screen 'pronto'
+    Start-Process $Exe -Wait # traz a janela para a frente
+    Start-Sleep 1
+    Save-Screen 'janela' # a foto do guia
     $page = (Get-Content "$data/config.json" -Raw | ConvertFrom-Json).pages[1]
     Assert ("$($page.name): $(@($page.buttons.name) -join ' ')" -eq 'Transmissão: Partida Início') 'o que foi feito no celular fica guardado no PC'
     (Get-Process obs64).CloseMainWindow() | Out-Null
@@ -301,6 +319,58 @@ try {
     $names = { param($json) @(($json | ConvertFrom-Json).pages.buttons | ForEach-Object { "$($_.id) $($_.name)" }) -join ', ' }
     Assert ((& $names (Get-Content "$data/config.json" -Raw)) -eq (& $names $before)) 'marcar de novo devolve a tecla ao mesmo lugar'
 
+    # ---------- cópias de segurança ----------
+    function Restart-App {
+        Get-Process MeuDeck | Stop-Process
+        Wait-Until { -not (Get-Process MeuDeck -ErrorAction Ignore) } 'o app fechar'
+        Start-Process $Exe
+        Wait-Until { Find-Window 'MeuDeck' } 'a janela aparecer'
+    }
+    Get-ChildItem "$data/copies" -ErrorAction Ignore | Remove-Item # as que as mudanças de antes já geraram
+    Restart-App # o app só guarda uma por leva de mudanças; reaberto, começa outra
+    $before = Get-Content "$data/config.json" -Raw
+    Set-Apps @('Notepad') -Removing
+    Assert (@(Get-ChildItem "$data/copies").Count -eq 1) 'o painel de antes de tirar um aplicativo fica guardado'
+    Restart-App # agora ninguém mais lembra das teclas retiradas, só a cópia
+    $copies = 'Cópias de segurança'
+    Invoke-InWindow $copies
+    Wait-Until { Find-InWindow 'Cópias guardadas' $copies } 'a janela de cópias abrir'
+    $item = New-Condition ([Windows.Automation.AutomationElement]::IsSelectionItemPatternAvailableProperty) $true
+    Wait-Until { (Find-InWindow 'Cópias guardadas' $copies).FindFirst('Descendants', $item) } 'a cópia aparecer na lista'
+    (Find-InWindow 'Cópias guardadas' $copies).FindFirst('Descendants', $item).GetCurrentPattern(
+        [Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    Save-Screen 'copias'
+    Invoke-InWindow 'Restaurar' $copies
+    Confirm-Question 'Restaurar'
+    Wait-Until { (& $names (Get-Content "$data/config.json" -Raw)) -eq (& $names $before) } 'o painel voltar a ser o da cópia'
+    Assert ((Get-Content "$data/apps.json" -Raw) -match 'Notepad') 'restaurar uma cópia devolve as teclas e o aplicativo'
+
+    $file = Join-Path $Output 'painel.meudeck'
+    Invoke-InWindow 'Salvar em um arquivo' $copies
+    Submit-File $file
+    Wait-Until { (Get-Content $file -Raw -ErrorAction Ignore) -match 'Notepad' } 'o arquivo ser salvo'
+    # O mesmo arquivo, como se viesse de outro PC: o Bloco de Notas ficava em outra pasta, e havia mais dois programas.
+    $copy = Get-Content $file -Raw | ConvertFrom-Json
+    ($copy.apps | Where-Object name -eq 'Notepad').target = 'C:\Outro PC\notepad.exe'
+    $copy.apps += 'Script|C:\Windows\System32\cmd.exe', 'Jogo|X:\jogo.exe' | ForEach-Object {
+        $name, $target = $_ -split '\|'
+        [pscustomobject] @{ id = [guid]::NewGuid().ToString('N'); name = $name; target = $target }
+    }
+    $copy | ConvertTo-Json -Depth 20 | Set-Content $file
+    Invoke-InWindow 'Abrir um arquivo' $copies
+    Submit-File $file
+    $all = [Windows.Automation.Condition]::TrueCondition
+    Wait-Until {
+        $text = @((Find-Window 'MeuDeck').FindAll('Descendants', $all) | ForEach-Object { $_.Current.Name }) -join ' '
+        $text -match 'System32\\cmd\.exe' -and $text -match 'Não encontrei neste PC: Jogo'
+    } 'a pergunta mostrar o programa desconhecido e o que falta'
+    Confirm-Question 'Restaurar'
+    Wait-Until { (Get-Content "$data/apps.json" -Raw) -match 'cmd\.exe' } 'o painel do arquivo entrar no lugar'
+    $apps = (Get-Content "$data/apps.json" -Raw | ConvertFrom-Json).apps
+    Assert (($apps | Where-Object name -eq 'Notepad').target -like 'shell:AppsFolder\*') 'um arquivo de outro PC encontra aqui o aplicativo, pelo nome'
+    Assert ($apps.name -notcontains 'Jogo') 'o que não existe neste PC fica fora da lista'
+    Invoke-InWindow 'Fechar' $copies
+
     $commands = @(Get-Content "$Output/Spotify.txt") -join ' '
     Assert ($commands -eq 'Next Pause Play Previous') "o Spotify recebeu cada comando uma vez ($commands)"
     Assert (-not (Test-Path "$Output/Navegador.txt")) 'o outro player não recebeu nenhum comando'
@@ -321,6 +391,25 @@ try {
     Invoke-InWindow 'Liberar no firewall'
     Wait-Reach '0.0.0.0' 'o servidor abrir para a rede'
     Assert ((Get-Rules | Get-NetFirewallApplicationFilter).Program -eq $OtherVersion) 'a rede já permitida não é perguntada de novo, só o firewall'
+
+    # ---------- versão nova ----------
+    # A pergunta vai para o GitHub de verdade. Esta cópia diz ser a 0.0.1, então qualquer versão publicada é mais nova.
+    Wait-Until { (Get-Content "$data/updates.json" -Raw -ErrorAction Ignore) -match '"latest"' } 'o app perguntar se há versão nova' 100
+    $latest = (Get-Content "$data/updates.json" -Raw | ConvertFrom-Json).latest
+    Assert ([version] $latest -ge [version] '1.0.0') "o GitHub diz qual é a última versão ($latest)"
+    Assert (Find-InWindow "Baixar a versão $latest") "a janela oferece a versão $latest"
+    Save-Screen 'versao-nova'
+    Invoke-InWindow "Baixar a versão $latest"
+    Wait-Until { Get-CimInstance Win32_Process | Where-Object CommandLine -match "MeuDeck/releases/tag/v$latest" } 'o navegador abrir a página da versão'
+    Assert $true 'o link abre a página dela no navegador'
+    $box = (Find-InWindow 'Avisar quando sair versão nova').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
+    $box.Toggle()
+    Wait-Until { (Get-Content "$data/updates.json" -Raw) -match '"enabled": false' } 'a opção desligar'
+    Assert (-not (Find-InWindow "Baixar a versão $latest")) 'desligada a opção, o app não fala mais de versões'
+    $box.Toggle()
+
+    # O .NET extrai nesta pasta o que não consegue rodar de dentro do .exe. Antivírus desconfiam disso.
+    Assert (-not (Test-Path "$env:TEMP/.net/MeuDeck")) 'o programa roda sem extrair nada para a pasta temporária'
 
     # ---------- retirada da permissão ----------
     Invoke-InWindow "Remover $($connection.Name)"

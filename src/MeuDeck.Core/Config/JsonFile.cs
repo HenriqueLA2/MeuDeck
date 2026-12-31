@@ -16,10 +16,6 @@ internal sealed class JsonFile<T>(string path, int version, ILogger logger) wher
 {
     /// <summary>Quase 4 segundos ao todo: ao ligar o PC, antivírus e indexadores leem tudo de uma vez.</summary>
     private static readonly int[] ReadRetries = [50, 100, 200, 400, 800, 1000, 1200];
-    private static readonly JsonDocumentOptions Tolerant = new()
-    {
-        AllowTrailingCommas = DeckJson.File.AllowTrailingCommas, CommentHandling = DeckJson.File.ReadCommentHandling,
-    };
 
     private string BackupPath => path + ".bak";
 
@@ -35,7 +31,7 @@ internal sealed class JsonFile<T>(string path, int version, ILogger logger) wher
         if (ReadWithRetry(path) is not { } content) return;
         try
         {
-            using var document = JsonDocument.Parse(content, Tolerant);
+            using var document = JsonDocument.Parse(content, DeckJson.Tolerant);
             RefuseNewer(document.RootElement);
         }
         catch (JsonException)
@@ -100,7 +96,7 @@ internal sealed class JsonFile<T>(string path, int version, ILogger logger) wher
         if (ReadWithRetry(file) is not { } content) return false;
         try
         {
-            using var document = JsonDocument.Parse(content, Tolerant);
+            using var document = JsonDocument.Parse(content, DeckJson.Tolerant);
             RefuseNewer(document.RootElement);
             value = document.Deserialize<T>(DeckJson.File);
             return value is not null;
@@ -115,8 +111,7 @@ internal sealed class JsonFile<T>(string path, int version, ILogger logger) wher
     /// <summary>Uma versão mais nova pode ter guardado aqui o que esta não conhece, e apagaria ao gravar.</summary>
     private void RefuseNewer(JsonElement root)
     {
-        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("version", out var found)) return;
-        if (found.ValueKind != JsonValueKind.Number || !found.TryGetInt32(out var saved) || saved <= version) return;
+        if (DeckJson.VersionOf(root) <= version) return;
         throw new DataFileException(
             "O seu painel foi guardado por uma versão mais nova do MeuDeck. Abra a versão mais nova, ou baixe a última na página do projeto.",
             canRetry: false);

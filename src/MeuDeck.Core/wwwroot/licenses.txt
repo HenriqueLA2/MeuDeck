@@ -145,7 +145,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-=== QRCoder, .NET e projeções do Windows SDK (dentro do MeuDeck.exe) ===
+=== QRCoder, .NET e C#/WinRT (dentro do MeuDeck.exe) ===
 
 The MIT License (MIT)
 
@@ -156,7 +156,7 @@ Copyright (c) 2024-2025 Shane Krueger
 .NET Runtime, ASP.NET Core and Windows Forms
 Copyright (c) .NET Foundation and Contributors
 
-C#/WinRT and Windows SDK projections
+C#/WinRT
 Copyright (c) Microsoft Corporation
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -177,7 +177,12 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-O .NET inclui componentes de outros autores. Os avisos deles estão em:
-https://github.com/dotnet/runtime/blob/main/THIRD-PARTY-NOTICES.TXT
-https://github.com/dotnet/aspnetcore/blob/main/THIRD-PARTY-NOTICES.txt
-https://github.com/dotnet/winforms/blob/main/THIRD-PARTY-NOTICES.TXT
+O .NET inclui componentes de outros autores. Os avisos deles estão no arquivo dotnet-notices.txt, ao lado deste,
+e no painel, em Ajustes.
+
+=== Microsoft.Windows.SDK.NET (dentro do MeuDeck.exe) ===
+
+Copyright (c) Microsoft Corporation
+
+É a parte do SDK do Windows que dá ao programa acesso à mídia e às redes do sistema. Não usa a licença MIT, e sim
+os termos do próprio SDK: https://aka.ms/WinSDKLicenseURL

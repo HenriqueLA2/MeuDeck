@@ -14,6 +14,7 @@ const AWAKE_TEXT = {
 export class Settings {
   #screen;
   #connection;
+  #getDeck;
   #onEdit;
   #onUnpaired;
   #sheet = new Sheet(() => this.#stopWatching());
@@ -22,9 +23,10 @@ export class Settings {
   #awakeText = h('span');
   #connectionText = h('span');
 
-  constructor({ screen, connection, onEdit, onUnpaired }) {
+  constructor({ screen, connection, getDeck, onEdit, onUnpaired }) {
     this.#screen = screen;
     this.#connection = connection;
+    this.#getDeck = getDeck;
     this.#onEdit = onEdit;
     this.#onUnpaired = onUnpaired;
   }
@@ -61,17 +63,20 @@ export class Settings {
     this.#showState();
     this.#sheet.show('Ajustes', {},
       h('div', { class: 'list' },
-        action('Editar o painel', 'Criar, mudar e organizar as teclas. Segurar uma tecla também abre a edição.', () => {
+        action('Editar o painel', 'Criar, mudar e organizar as teclas.', () => {
           this.close();
           this.#onEdit();
         }),
+        toggle('Segurar para editar', 'Desligue para não abrir a edição sem querer, como no meio de uma live.',
+          this.#getDeck().holdToEdit, (value) => { this.#getDeck().holdToEdit = value; }),
         !screen.installed && toggle('Tela cheia', 'Liga no primeiro toque em uma tecla.', screen.autoFullscreen,
           (value) => { screen.autoFullscreen = value; }),
         toggle('Tela sempre acesa', this.#awakeText, screen.keepAwake, (value) => { screen.keepAwake = value; }),
         h('div', { class: 'row' }, h('strong', {}, 'Conexão'), this.#connectionText),
         this.#installRow(),
         action('Desconectar este celular', 'Para voltar, será preciso digitar o PIN.', () => this.#showUnpair(), 'danger'),
-        h('a', { class: 'fine-print', href: '/licenses.txt', target: '_blank' }, 'Licenças dos componentes')));
+        h('p', { class: 'fine-print' }, h('a', { href: '/licenses.txt', target: '_blank' }, 'Licenças dos componentes'), ' e ',
+          h('a', { href: '/dotnet-notices.txt', target: '_blank' }, 'avisos do .NET'))));
   }
 
   #installRow() {
