@@ -1,7 +1,7 @@
 namespace MeuDeck.Core.Config;
 
 /// <summary>
-/// Leva um config.json antigo para a versão atual sem mexer no que a pessoa já tem. Cada passo roda
+/// Leva um painel antigo para a versão atual sem mexer no que a pessoa já tem. Cada passo roda
 /// uma única vez: um botão pronto que for excluído depois não volta.
 /// </summary>
 internal static class ConfigUpgrade
@@ -10,7 +10,8 @@ internal static class ConfigUpgrade
     public static DeckConfig Apply(DeckConfig config)
     {
         var updated = Repair(config);
-        if (updated.Version < 2) updated = AddMissing(updated, DefaultButtons.Spotify);
+        if (updated.Version < 2) updated = AddMissing(updated, DefaultButtons.Playback);
+        if (updated.Version < 5) updated = AddVolumeAndMode(updated);
         return updated.Version < DeckConfig.CurrentVersion ? updated with { Version = DeckConfig.CurrentVersion } : updated;
     }
 
@@ -19,6 +20,12 @@ internal static class ConfigUpgrade
         var missing = buttons.Where(button => config.FindButton(button.Id) is null).ToList();
         return config.ChangePage(config.Pages[0].Id, first => first with { Buttons = [.. missing, .. first.Buttons] });
     }
+
+    /// <summary>Entram junto das teclas do Spotify. Quem já tirou todas elas não quer mais três.</summary>
+    private static DeckConfig AddVolumeAndMode(DeckConfig config) =>
+        config.Pages.SelectMany(page => page.Buttons).Any(button => button.Action is MediaAction)
+            ? config.AddButtons(DefaultButtons.VolumeAndMode, near: typeof(MediaAction))
+            : config;
 
     /// <summary>
     /// Acerta o que uma edição à mão pode deixar para trás. O celular edita pelos identificadores, então

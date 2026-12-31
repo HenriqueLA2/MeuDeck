@@ -29,6 +29,10 @@ internal sealed class DesktopApps(ILogger logger) : IDesktopApps
     /// <summary>Lê de novo o Menu Iniciar. Demora perto de um segundo.</summary>
     public async Task<IReadOnlyList<InstalledApp>> ReadInstalledAsync() => (await ReadCatalogAsync()).Apps;
 
+    /// <summary>Procura um aplicativo no Menu Iniciar. Se ele não estava lá antes, olha de novo.</summary>
+    public async Task<InstalledApp?> FindInstalledAsync(Func<InstalledApp, bool> isWanted) =>
+        _catalog?.Apps.FirstOrDefault(isWanted) ?? (await ReadCatalogAsync()).Apps.FirstOrDefault(isWanted);
+
     public async Task<AppOpening> OpenAsync(AllowedApp app, CancellationToken cancellation)
     {
         var following = StopFollowing();

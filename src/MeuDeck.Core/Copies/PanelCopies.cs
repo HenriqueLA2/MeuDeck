@@ -58,11 +58,14 @@ public sealed class PanelCopies
         return copies;
     }
 
-    /// <summary>Troca o painel pelo da cópia. O de agora também fica guardado: restaurar não perde nada.</summary>
+    /// <summary>
+    /// Troca o painel pelo da cópia. O de agora também fica guardado, para a pessoa poder desistir. Se isso não der
+    /// certo, nada muda.
+    /// </summary>
     /// <exception cref="IOException">O disco não aceitou.</exception>
     public void Restore(PanelCopy copy)
     {
-        Keep(_config.Current, always: true);
+        lock (_gate) Write(_config.Current);
         _apps.Restore(copy.Apps);
         _config.Update(_ => copy.Panel);
         _logger.LogInformation("Painel restaurado da cópia de {Data}.", copy.SavedAt);
@@ -84,17 +87,14 @@ public sealed class PanelCopies
 
     private PanelCopy TakeCopy(DeckConfig panel) => PanelCopy.Create(_time.GetLocalNow(), panel, _apps.Copy());
 
-    private void Keep(DeckConfig panel, bool always = false)
+    private void Keep(DeckConfig panel)
     {
         lock (_gate)
         {
-            var now = _time.GetUtcNow();
-            if (!always && now - _keptAt < Interval) return;
+            if (_time.GetUtcNow() - _keptAt < Interval) return;
             try
             {
-                Directory.CreateDirectory(_folder);
-                TakeCopy(panel).Write(Path.Combine(_folder, $"{_time.GetLocalNow():yyyy-MM-dd HH-mm-ss}{PanelCopy.Extension}"));
-                _keptAt = now;
+                Write(panel);
                 Thin();
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -103,6 +103,13 @@ public sealed class PanelCopies
                 _logger.LogError(ex, "Não foi possível guardar uma cópia do painel.");
             }
         }
+    }
+
+    private void Write(DeckConfig panel)
+    {
+        Directory.CreateDirectory(_folder);
+        TakeCopy(panel).Write(Path.Combine(_folder, $"{_time.GetLocalNow():yyyy-MM-dd HH-mm-ss}{PanelCopy.Extension}"));
+        _keptAt = _time.GetUtcNow();
     }
 
     /// <summary>Ficam as mais recentes e, das mais antigas, a última de cada dia.</summary>

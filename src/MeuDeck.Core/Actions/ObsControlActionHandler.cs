@@ -1,0 +1,155 @@
+using MeuDeck.Core.Config;
+using MeuDeck.Core.Obs;
+using Microsoft.Extensions.Logging;
+
+namespace MeuDeck.Core.Actions;
+
+/// <summary>Live, gravação e som do OBS.</summary>
+public sealed class ObsControlActionHandler(ObsStudio obs, ILogger<ObsControlActionHandler> logger) : ObsActionHandler(obs, logger)
+{
+    private const string MicrophoneIcon = "mic";
+    private const string SoundIcon = "volume";
+
+    /// <summary>Quanto esperar para saber se começou. Conectar a um site de lives pode levar mais que isto.</summary>
+    private static readonly TimeSpan StartPatience = TimeSpan.FromSeconds(3.5);
+
+    /// <summary>Branca como uma placa de "no ar". Vermelha, ela se perderia entre as do modo YouTube.</summary>
+    private static readonly ActionOffer Stream =
+        new("obs-stream", new ObsOutputAction(ObsOutputKind.Stream), "Live", "signal", "#e8eaed")
+        {
+            Label = "Começar ou encerrar a live",
+            Note = "Pede um segundo toque, para ninguém entrar ou sair do ar sem querer. No ar, a tecla mostra há quanto tempo.",
+        };
+
+    private static readonly ActionOffer Recording =
+        new("obs-recording", new ObsOutputAction(ObsOutputKind.Recording), "Gravar", "record", "#f26b21")
+        {
+            Label = "Começar ou encerrar a gravação",
+            Note = "Encerrar pede um segundo toque. Gravando, a tecla mostra há quanto tempo.",
+        };
+
+    public override ActionGroup Offers => new(
+        "Controles do OBS", [Stream, Recording, .. Obs.State.Inputs.Select(CreateOffer)], Obs.State.Status switch
+        {
+            ObsStatus.Connected => null,
+            ObsStatus.Closed => "Abra o OBS no PC para escolher um microfone.",
+            _ => Explain(Obs.State.Status),
+        });
+
+    public override bool CanHandle(DeckAction action) => action is ObsOutputAction or ObsMuteAction;
+
+    public override ActionOffer Describe(DeckAction action) => action switch
+    {
+        ObsOutputAction { Output: ObsOutputKind.Stream } => Stream,
+        ObsOutputAction => Recording,
+        _ => CreateOffer(Obs.State.Find((ObsMuteAction)action) is { } input ? input : Unknown((ObsMuteAction)action)),
+    };
+
+    public override ButtonState GetState(DeckButton button) => button.Action is ObsMuteAction mute
+        ? DescribeInput(button, Obs.State.Find(mute))
+        : DescribeOutput(((ObsOutputAction)button.Action).Output);
+
+    protected override Task<ActionResult> ExecuteAsync(DeckAction action, Press press, ObsState state, CancellationToken cancellation) =>
+        action is ObsMuteAction mute
+            ? ToggleAsync(mute, state, cancellation)
+            : ToggleAsync(((ObsOutputAction)action).Output, press, state, cancellation);
+
+    private async Task<ActionResult> ToggleAsync(ObsMuteAction action, ObsState state, CancellationToken cancellation)
+    {
+        if (state.Find(action) is not { } input) return Refuse($"\"{action.Input}\" não está no OBS agora.");
+        await Obs.SetMutedAsync(input, !input.IsMuted, cancellation);
+        return new ActionResult(true);
+    }
+
+    private async Task<ActionResult> ToggleAsync(ObsOutputKind output, Press press, ObsState state, CancellationToken cancellation)
+    {
+        var name = output == ObsOutputKind.Stream ? "a live" : "a gravação";
+        switch (state.OutputOf(output).Phase)
+        {
+            case ObsOutputPhase.Starting:
+                return Refuse($"O OBS ainda está começando {name}.");
+            case ObsOutputPhase.Stopping:
+                return Refuse($"O OBS já está encerrando {name}.");
+            case ObsOutputPhase.Running when !press.IsConfirmed:
+                return ActionResult.AskAgain($"Toque de novo para encerrar {name}.");
+            case ObsOutputPhase.Running:
+                await Obs.SetOutputAsync(output, isOn: false, cancellation);
+                return new ActionResult(true, output == ObsOutputKind.Stream ? null : "Gravação salva no PC.");
+            // Entrar no ar sem querer também sai caro. Uma gravação a mais, só ocupa espaço.
+            case ObsOutputPhase.Stopped when output == ObsOutputKind.Stream && !press.IsConfirmed:
+                return ActionResult.AskAgain($"Toque de novo para começar {name}.");
+            default:
+                return await StartAsync(output, name, cancellation);
+        }
+    }
+
+    /// <summary>O OBS aceita o pedido na hora e só depois descobre se consegue. Espera para dizer à pessoa como ficou.</summary>
+    private async Task<ActionResult> StartAsync(ObsOutputKind output, string name, CancellationToken cancellation)
+    {
+        var outcome = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var wasStarting = false;
+        void Watch()
+        {
+            var phase = Obs.State.OutputOf(output).Phase;
+            wasStarting |= phase == ObsOutputPhase.Starting;
+            if (phase == ObsOutputPhase.Running) outcome.TrySetResult(true);
+            else if (phase == ObsOutputPhase.Stopped && wasStarting) outcome.TrySetResult(false);
+        }
+
+        Obs.StateChanged += Watch;
+        try
+        {
+            await Obs.SetOutputAsync(output, isOn: true, cancellation);
+            if (await Task.WhenAny(outcome.Task, Task.Delay(StartPatience, cancellation)) != outcome.Task)
+                return new ActionResult(true, "O OBS ainda está conectando. Se demorar, veja a tela dele no PC.");
+            return await outcome.Task ? new ActionResult(true) : Refuse($"O OBS não conseguiu começar {name}. Veja o aviso dele no PC.");
+        }
+        finally
+        {
+            Obs.StateChanged -= Watch;
+        }
+    }
+
+    private ButtonState DescribeOutput(ObsOutputKind kind)
+    {
+        if (Obs.State.Status != ObsStatus.Connected) return new ButtonState { Available = false };
+        var output = Obs.State.OutputOf(kind);
+        return output.Phase switch
+        {
+            ObsOutputPhase.Starting => new ButtonState { Active = false, Busy = true, Name = "Começando" },
+            ObsOutputPhase.Stopping => new ButtonState { Active = true, Busy = true, Name = "Encerrando" },
+            ObsOutputPhase.Running => new ButtonState
+            {
+                Active = true,
+                Name = output.IsReconnecting ? "Reconectando" : output.IsPaused ? "Pausada" : null,
+                Elapsed = output.IsReconnecting || output.IsPaused ? null : output.Elapsed,
+            },
+            _ => new ButtonState { Active = false },
+        };
+    }
+
+    /// <summary>Com som, a tecla fica acesa. Sem som, apaga e diz que está mudo: falar sozinho em uma live é um clássico.</summary>
+    private static ButtonState DescribeInput(DeckButton button, ObsInput? input) => input switch
+    {
+        null => new ButtonState { Available = false },
+        { IsMuted: false } => new ButtonState { Open = true },
+        _ => new ButtonState
+        {
+            Open = false,
+            Name = $"{button.Name} (mudo)",
+            // Quem escolheu outro desenho para a tecla fica com ele.
+            Icon = button.Icon is MicrophoneIcon or SoundIcon ? button.Icon + "-off" : null,
+        },
+    };
+
+    private ActionOffer CreateOffer(ObsInput input) =>
+        new($"obs-mute:{input.Id ?? input.Name}", new ObsMuteAction(input.Name, input.Id),
+            // "Mic/Aux", o nome que o OBS dá, diz pouco em uma tecla.
+            input.IsMicrophone && Obs.State.Inputs.Count(other => other.IsMicrophone) <= 1 ? "Microfone" : input.Name,
+            input.IsMicrophone ? MicrophoneIcon : SoundIcon, input.IsMicrophone ? "#1c9cf0" : "#48515e")
+        {
+            Label = $"Silenciar {input.Name}",
+        };
+
+    private static ObsInput Unknown(ObsMuteAction action) => new(action.Input, action.InputId, IsMuted: false);
+}

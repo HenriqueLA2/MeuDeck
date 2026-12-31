@@ -56,3 +56,13 @@ PostMessage
 SwitchToThisWindow
 WM_SYSCOMMAND
 SC_MINIMIZE
+IMMDeviceEnumerator
+MMDeviceEnumerator
+IMMDeviceCollection
+IMMDevice
+IAudioSessionManager2
+IAudioSessionEnumerator
+IAudioSessionControl2
+ISimpleAudioVolume
+WM_APPCOMMAND
+APPCOMMAND_ID

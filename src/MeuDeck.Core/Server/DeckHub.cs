@@ -127,7 +127,7 @@ public sealed class DeckHub(
     {
         try
         {
-            var result = await dispatcher.PressAsync(message.Button, client.Device, client.Stopped);
+            var result = await dispatcher.PressAsync(message.Button, new Press(client.Device, message.Confirmed), client.Stopped);
             client.Send(ServerMessages.Result(message.Seq, result));
         }
         catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)

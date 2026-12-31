@@ -1,4 +1,4 @@
-namespace MeuDeck.Core.Spotify;
+namespace MeuDeck.Core.Media;
 
 /// <summary>Quadrado ocupado pela capa dentro da imagem.</summary>
 public readonly record struct ArtworkArea(int X, int Y, int Size);

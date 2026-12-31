@@ -1,6 +1,7 @@
 using System.Text.Json;
 using MeuDeck.Core;
 using MeuDeck.Core.Actions;
+using MeuDeck.Core.Config;
 using MeuDeck.Core.Network;
 using MeuDeck.Core.Obs;
 using MeuDeck.Core.Security;
@@ -13,7 +14,7 @@ using Microsoft.Extensions.Logging;
 
 var folder = args.FirstOrDefault() ?? Path.Combine(Path.GetTempPath(), "meudeck-dev");
 var obsFolder = args.ElementAtOrDefault(1); // sem ela, nenhum OBS de verdade é tocado
-var spotify = new DevSpotify();
+var media = new DevMedia();
 var fakeObs = new FakeObs();
 var apps = new DevApps(target => Print("app-opened", target));
 var network = new LanNetwork("dev", "Rede de desenvolvimento");
@@ -24,9 +25,9 @@ await using var runtime = new DeckRuntime(new DeckRuntimeOptions
     DiscoverAddresses = () => LanDiscovery.GetAddresses(_ => network),
     Protector = new NoProtection(),
     Notifier = new ConsoleNotifier(),
-    CreateSpotifyPlayer = _ => spotify,
     CreateDesktopApps = _ => apps,
-    OpenAppsInterval = TimeSpan.FromMilliseconds(200),
+    CreateMediaPlayer = _ => media,
+    WatchInterval = TimeSpan.FromMilliseconds(200),
     ObsRetryDelay = TimeSpan.FromSeconds(1),
     ReadObsSettings = () =>
         fakeObs.Port > 0 ? new ObsSettings.Ready(fakeObs.Port, "segredo")
@@ -48,13 +49,18 @@ while (Console.ReadLine() is { } command)
         case "stop": await runtime.Server.StopAsync(); Print("stopped", ""); break;
         case "revoke": foreach (var device in runtime.Devices.Devices) runtime.Devices.Revoke(device.Id); Print("revoked", ""); break;
         case "new-pin": runtime.Pairing.RenewPin(); Print("pin", runtime.Pairing.Pin); break;
-        case "spotify-open": spotify.Open(); Print("spotify", "open"); break;
-        case "spotify-close": spotify.Close(); Print("spotify", "closed"); break;
+        case "spotify-open": media.Start(MediaMode.Spotify); Print("spotify", "open"); break;
+        case "spotify-close": media.CloseSpotify(); Print("spotify", "closed"); break;
+        case "video-open": media.Start(MediaMode.YouTube); Print("video", "open"); break;
         case "obs-open": await fakeObs.OpenAsync(); runtime.Obs.Reconnect(); break;
         case "obs-close": await fakeObs.CloseAsync(); break;
         case "obs-switch": await fakeObs.SwitchAsync("Câmera"); break;
         case "obs-delete": await fakeObs.DeleteAsync("Jogo"); Print("obs-deleted", ""); break;
         case "obs-undo": await fakeObs.UndoDeleteAsync("Jogo"); Print("obs-undone", ""); break;
+        case "obs-mute": await fakeObs.MuteAsync("Mic/Aux", isMuted: true); Print("obs-muted", ""); break;
+        case "obs-live": await fakeObs.StartOutputAsync("Stream"); Print("obs-live", ""); break;
+        case "obs-drop": await fakeObs.DropStreamAsync(); Print("obs-dropped", ""); break;
+        case "obs-fail": fakeObs.StreamFails = true; Print("obs-failing", ""); break;
         case "apps-choose": runtime.Apps.Choose(DevApps.Choices); Print("apps", $"{runtime.Apps.All.Count}"); break;
         case "apps-clear": runtime.Apps.Choose([]); Print("apps", "0"); break;
         case "apps-close": apps.CloseAll(); Print("apps", "closed"); break;

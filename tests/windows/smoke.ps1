@@ -47,6 +47,15 @@ function Wait-Until([scriptblock] $check, $what, $seconds = 30) {
     }
 }
 
+# O app grava trocando o arquivo por um novo. Por um instante, não há nenhum dos dois.
+function Read-Data($name) {
+    foreach ($attempt in 1..20) {
+        $text = Get-Content "$data/$name" -Raw -ErrorAction Ignore
+        if ($text) { return $text }
+        Start-Sleep -Milliseconds 50
+    }
+}
+
 function Read-Log { Get-ChildItem "$data/logs/meudeck-*.log" -ErrorAction Ignore | Get-Content -Raw }
 
 # De onde o servidor aceita conexões: 127.0.0.1 é só este PC; 0.0.0.0 é a rede.
@@ -131,19 +140,23 @@ function Save-Screen($name) {
 
 # O Windows identifica o player pelo nome do .exe: uma cópia chamada Spotify.exe se passa pelo Spotify.
 function Start-FakePlayer($name) {
-    Copy-Item "$Players/MeuDeck.FakePlayer.exe" "$Players/$name.exe" -Force
+    if (-not (Test-Path "$Players/$name.exe")) { Copy-Item "$Players/MeuDeck.FakePlayer.exe" "$Players/$name.exe" }
     Start-Process "$Players/$name.exe" -ArgumentList "`"$Output/$name.txt`""
 }
 
-# A configuração que o próprio OBS gravaria, com quatro cenas e sem o assistente inicial.
+# A configuração que o próprio OBS gravaria: quatro cenas, um microfone, uma live para este PC e sem o assistente inicial.
 function Initialize-Obs {
     $folder = Join-Path $env:APPDATA 'obs-studio'
     New-Item -ItemType Directory -Force "$folder/basic/scenes", "$folder/basic/profiles/Teste", "$folder/plugin_config/obs-websocket" | Out-Null
     # Com LastVersion (30.0.2), o OBS entende que está sendo atualizado e aproveita este arquivo.
     '[General]', 'FirstRun=true', 'InfoIncrement=1000', 'LastVersion=503316482', '[Basic]', 'Profile=Teste',
         'ProfileDir=Teste', 'SceneCollection=Teste', 'SceneCollectionFile=Teste' | Set-Content "$folder/global.ini"
-    '[General]', 'Name=Teste', '[Video]', 'BaseCX=640', 'BaseCY=360', 'OutputCX=640', 'OutputCY=360', 'FPSCommon=10' |
+    $videos = New-Item -ItemType Directory -Force "$env:TEMP/gravacoes"
+    '[General]', 'Name=Teste', '[Video]', 'BaseCX=640', 'BaseCY=360', 'OutputCX=640', 'OutputCY=360', 'FPSCommon=10',
+        '[SimpleOutput]', "FilePath=$($videos.FullName -replace '\\', '/')", 'VBitrate=300' |
         Set-Content "$folder/basic/profiles/Teste/basic.ini"
+    @{ type = 'rtmp_custom'; settings = @{ server = 'rtmp://127.0.0.1:1935/live'; key = 'teste'; use_auth = $false } } |
+        ConvertTo-Json | Set-Content "$folder/basic/profiles/Teste/service.json"
     Copy-Item "$PSScriptRoot/obs-scenes.json" "$folder/basic/scenes/Teste.json"
     @{ first_load = $false; server_enabled = $true; server_port = 4455; alerts_enabled = $false; auth_required = $true; server_password = $obsPassword } |
         ConvertTo-Json | Set-Content "$folder/plugin_config/obs-websocket/config.json"
@@ -217,7 +230,7 @@ try {
     Assert (@(Get-Process MeuDeck).Count -eq 1) 'abrir de novo não cria outra cópia, só mostra a janela'
 
     Start-FakePlayer 'Spotify'
-    Wait-Until { (Read-Log) -match 'Spotify encontrado' } 'o app enxergar o Spotify'
+    Wait-Until { (Read-Log) -match 'Modo Spotify: player encontrado' } 'o app enxergar o Spotify'
     # Tocando por último, este vira a "sessão atual" do Windows: é a armadilha do teste.
     Start-FakePlayer 'Navegador'
     Wait-Until { (Read-Log) -match 'Navegador\.exe' } 'o app enxergar o outro player'
@@ -228,7 +241,7 @@ try {
     Wait-Until { (Read-Log) -match 'OBS conectado, com 4 cenas' } 'o app conectar ao OBS' 60
     Assert $true 'o app encontra o OBS e lê a senha na configuração dele'
 
-    $saved = Get-Content "$data/security.json" -Raw | ConvertFrom-Json
+    $saved = Read-Data 'security.json' | ConvertFrom-Json
     $pin = [Text.Encoding]::ASCII.GetString([Security.Cryptography.ProtectedData]::Unprotect(
         [Convert]::FromBase64String($saved.protectedPin), $null, 'CurrentUser'))
     Assert ($pin -match '^\d{6}$') 'o PIN está criptografado com a conta do Windows'
@@ -241,11 +254,11 @@ try {
     Start-Process $Exe -Wait # traz a janela para a frente
     Start-Sleep 1
     Save-Screen 'janela' # a foto do guia
-    $page = (Get-Content "$data/config.json" -Raw | ConvertFrom-Json).pages[1]
+    $page = (Read-Data 'panel.json' | ConvertFrom-Json).pages[1]
     Assert ("$($page.name): $(@($page.buttons.name) -join ' ')" -eq 'Transmissão: Partida Início') 'o que foi feito no celular fica guardado no PC'
     (Get-Process obs64).CloseMainWindow() | Out-Null
     Wait-Until { (Read-Log) -match 'OBS fechado' } 'o app perceber que o OBS fechou'
-    Assert ((Get-Content "$data/config.json" -Raw) -match 'Partida') 'o app percebe quando o OBS fecha, e as teclas das cenas ficam'
+    Assert ((Read-Data 'panel.json') -match 'Partida') 'o app percebe quando o OBS fecha, e as teclas das cenas ficam'
     Get-Process obs64 -ErrorAction Ignore | Wait-Process -Timeout 30
 
     # ---------- porta e senha digitadas ----------
@@ -261,7 +274,7 @@ try {
     Start-Obs
     Wait-Until { (Read-Log) -match 'OBS recusou a senha' } 'o app usar a senha digitada' 60
     Assert (Find-InWindow 'O OBS recusou a senha. Confira em "Configurar OBS".') 'a senha errada é explicada na janela'
-    $secrets = Get-Content "$data/security.json" -Raw
+    $secrets = Read-Data 'security.json'
     Assert ($secrets -match 'protectedPassword' -and $secrets -notmatch 'senha-errada') 'a senha digitada fica criptografada'
     Get-Process obs64 | Stop-Process
 
@@ -290,7 +303,7 @@ try {
     }
 
     Set-Apps 'Notepad', 'Calculator'
-    $buttons = Get-Content "$data/config.json" -Raw
+    $buttons = Read-Data 'panel.json'
     Assert ($buttons -match 'Notepad' -and $buttons -notmatch 'notepad\.exe') 'cada aplicativo marcado vira uma tecla, sem o caminho dele'
 
     Start-Process charmap
@@ -312,12 +325,12 @@ try {
     Assert (@(Get-Process notepad).Count -eq 1) 'o aplicativo não é aberto duas vezes'
     Get-Process notepad, charmap | Stop-Process
 
-    $before = Get-Content "$data/config.json" -Raw
+    $before = Read-Data 'panel.json'
     Set-Apps @('Notepad') -Removing
-    Assert ((Get-Content "$data/config.json" -Raw) -notmatch 'Notepad') 'desmarcar o aplicativo retira a tecla, depois de perguntar'
+    Assert ((Read-Data 'panel.json') -notmatch 'Notepad') 'desmarcar o aplicativo retira a tecla, depois de perguntar'
     Set-Apps @('Notepad')
     $names = { param($json) @(($json | ConvertFrom-Json).pages.buttons | ForEach-Object { "$($_.id) $($_.name)" }) -join ', ' }
-    Assert ((& $names (Get-Content "$data/config.json" -Raw)) -eq (& $names $before)) 'marcar de novo devolve a tecla ao mesmo lugar'
+    Assert ((& $names (Read-Data 'panel.json')) -eq (& $names $before)) 'marcar de novo devolve a tecla ao mesmo lugar'
 
     # ---------- cópias de segurança ----------
     function Restart-App {
@@ -328,7 +341,7 @@ try {
     }
     Get-ChildItem "$data/copies" -ErrorAction Ignore | Remove-Item # as que as mudanças de antes já geraram
     Restart-App # o app só guarda uma por leva de mudanças; reaberto, começa outra
-    $before = Get-Content "$data/config.json" -Raw
+    $before = Read-Data 'panel.json'
     Set-Apps @('Notepad') -Removing
     Assert (@(Get-ChildItem "$data/copies").Count -eq 1) 'o painel de antes de tirar um aplicativo fica guardado'
     Restart-App # agora ninguém mais lembra das teclas retiradas, só a cópia
@@ -342,8 +355,8 @@ try {
     Save-Screen 'copias'
     Invoke-InWindow 'Restaurar' $copies
     Confirm-Question 'Restaurar'
-    Wait-Until { (& $names (Get-Content "$data/config.json" -Raw)) -eq (& $names $before) } 'o painel voltar a ser o da cópia'
-    Assert ((Get-Content "$data/apps.json" -Raw) -match 'Notepad') 'restaurar uma cópia devolve as teclas e o aplicativo'
+    Wait-Until { (& $names (Read-Data 'panel.json')) -eq (& $names $before) } 'o painel voltar a ser o da cópia'
+    Assert ((Read-Data 'apps.json') -match 'Notepad') 'restaurar uma cópia devolve as teclas e o aplicativo'
 
     $file = Join-Path $Output 'painel.meudeck'
     Invoke-InWindow 'Salvar em um arquivo' $copies
@@ -365,8 +378,8 @@ try {
         $text -match 'System32\\cmd\.exe' -and $text -match 'Não encontrei neste PC: Jogo'
     } 'a pergunta mostrar o programa desconhecido e o que falta'
     Confirm-Question 'Restaurar'
-    Wait-Until { (Get-Content "$data/apps.json" -Raw) -match 'cmd\.exe' } 'o painel do arquivo entrar no lugar'
-    $apps = (Get-Content "$data/apps.json" -Raw | ConvertFrom-Json).apps
+    Wait-Until { (Read-Data 'apps.json') -match 'cmd\.exe' } 'o painel do arquivo entrar no lugar'
+    $apps = (Read-Data 'apps.json' | ConvertFrom-Json).apps
     Assert (($apps | Where-Object name -eq 'Notepad').target -like 'shell:AppsFolder\*') 'um arquivo de outro PC encontra aqui o aplicativo, pelo nome'
     Assert ($apps.name -notcontains 'Jogo') 'o que não existe neste PC fica fora da lista'
     Invoke-InWindow 'Fechar' $copies
@@ -374,9 +387,37 @@ try {
     $commands = @(Get-Content "$Output/Spotify.txt") -join ' '
     Assert ($commands -eq 'Next Pause Play Previous') "o Spotify recebeu cada comando uma vez ($commands)"
     Assert (-not (Test-Path "$Output/Navegador.txt")) 'o outro player não recebeu nenhum comando'
+    Get-Process Navegador | Stop-Process
+
+    # ---------- modo YouTube e abrir o Spotify ----------
+    function Use-Media($step) {
+        node "$PSScriptRoot/../panel/media.cjs" "https://${address}:8443" $pin "$env:TEMP/chave.txt" $step
+        Assert ($LASTEXITCODE -eq 0) "as teclas de mídia funcionam ($step)"
+    }
+    $edge = "${env:ProgramFiles(x86)}/Microsoft/Edge/Application/msedge.exe"
+    Start-Process $edge -ArgumentList "--user-data-dir=`"$env:TEMP/perfil-video`"", '--no-first-run', '--no-default-browser-check',
+        '--autoplay-policy=no-user-gesture-required', "`"file:///$($PSScriptRoot -replace '\\', '/')/video.html`""
+    Wait-Until { (Read-Log) -match 'apps com mídia: .*MSEdge' } 'o vídeo começar no Edge' 60
+    Use-Media 'video'
+    Save-Screen 'video'
+    $now = @(Get-Content "$Output/Spotify.txt") -join ' '
+    Assert ($now -eq $commands) 'no modo YouTube, o Spotify não recebeu nada'
+    Get-CimInstance Win32_Process -Filter "Name = 'msedge.exe'" | Where-Object CommandLine -match 'perfil-video' |
+        ForEach-Object { Stop-Process $_.ProcessId -ErrorAction Ignore }
+
     Get-Process Spotify | Stop-Process
-    Wait-Until { (Read-Log) -match 'Spotify não encontrado' } 'o app perceber que o Spotify fechou'
+    Wait-Until { (Read-Log) -match 'Modo Spotify: player não encontrado' } 'o app perceber que o Spotify fechou'
     Assert $true 'o app percebe quando o Spotify fecha'
+    # No Menu Iniciar, como fica depois de instalado.
+    $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut("$env:APPDATA/Microsoft/Windows/Start Menu/Programs/Spotify.lnk")
+    $shortcut.TargetPath = (Resolve-Path "$Players/Spotify.exe").Path
+    $shortcut.Arguments = "`"$Output/Spotify.txt`" --calado"
+    $shortcut.Save()
+    Remove-Item "$Output/Spotify.txt"
+    Use-Media 'abrir'
+    Assert (@(Get-Content "$Output/Spotify.txt")[0] -eq 'Teclado') 'o primeiro play vai direto para a janela do Spotify'
+    Save-Screen 'spotify-aberto'
+    Get-Process Spotify | Stop-Process
 
     # ---------- outra versão, em outra pasta ----------
     $old = (Get-Process MeuDeck).Id
@@ -394,8 +435,8 @@ try {
 
     # ---------- versão nova ----------
     # A pergunta vai para o GitHub de verdade. Esta cópia diz ser a 0.0.1, então qualquer versão publicada é mais nova.
-    Wait-Until { (Get-Content "$data/updates.json" -Raw -ErrorAction Ignore) -match '"latest"' } 'o app perguntar se há versão nova' 100
-    $latest = (Get-Content "$data/updates.json" -Raw | ConvertFrom-Json).latest
+    Wait-Until { (Read-Data 'updates.json') -match '"latest"' } 'o app perguntar se há versão nova' 100
+    $latest = (Read-Data 'updates.json' | ConvertFrom-Json).latest
     Assert ([version] $latest -ge [version] '1.0.0') "o GitHub diz qual é a última versão ($latest)"
     Assert (Find-InWindow "Baixar a versão $latest") "a janela oferece a versão $latest"
     Save-Screen 'versao-nova'
@@ -404,7 +445,7 @@ try {
     Assert $true 'o link abre a página dela no navegador'
     $box = (Find-InWindow 'Avisar quando sair versão nova').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
     $box.Toggle()
-    Wait-Until { (Get-Content "$data/updates.json" -Raw) -match '"enabled": false' } 'a opção desligar'
+    Wait-Until { (Read-Data 'updates.json') -match '"enabled": false' } 'a opção desligar'
     Assert (-not (Find-InWindow "Baixar a versão $latest")) 'desligada a opção, o app não fala mais de versões'
     $box.Toggle()
 
@@ -427,7 +468,7 @@ try {
 
     # ---------- rede que a pessoa ainda não permitiu, com o app abrindo sozinho ----------
     Start-Process $Exe -ArgumentList '--startup'
-    Wait-Until { (Get-Content "$data/security.json" -Raw | ConvertFrom-Json).PSObject.Properties['askedNetworks'] } 'o app avisar sobre a rede'
+    Wait-Until { (Read-Data 'security.json' | ConvertFrom-Json).PSObject.Properties['askedNetworks'] } 'o app avisar sobre a rede'
     $sent = {
         $file = Get-Item "$env:LOCALAPPDATA/Microsoft/Windows/Notifications/wpndatabase.db*" | ForEach-Object {
             $stream = [IO.File]::Open($_.FullName, 'Open', 'Read', 'ReadWrite,Delete')
@@ -442,18 +483,18 @@ try {
     Wait-Until { -not (Get-Process MeuDeck -ErrorAction Ignore) } 'o app fechar'
 
     # ---------- arquivos em uso ou de outra versão ----------
-    $panel = Get-Content "$data/config.json" -Raw
-    $busy = [IO.File]::Open("$data/config.json", 'Open', 'ReadWrite', 'None') # como um antivírus lendo tudo ao ligar o PC
+    $panel = Read-Data 'panel.json'
+    $busy = [IO.File]::Open("$data/panel.json", 'Open', 'ReadWrite', 'None') # como um antivírus lendo tudo ao ligar o PC
     Start-Process $Exe
     Start-Sleep 2
     $busy.Dispose()
     Wait-Until { Find-Window 'MeuDeck' } 'o app abrir depois que o arquivo foi liberado'
-    Assert ((Get-Content "$data/config.json" -Raw) -eq $panel) 'um arquivo em uso ao abrir não custa nada do painel'
+    Assert ((Read-Data 'panel.json') -eq $panel) 'um arquivo em uso ao abrir não custa nada do painel'
     Get-Process MeuDeck | Stop-Process
     Wait-Until { -not (Get-Process MeuDeck -ErrorAction Ignore) } 'o app fechar'
 
     $newer = '{ "version": 99, "pages": [] }'
-    Set-Content "$data/config.json" $newer -NoNewline
+    Set-Content "$data/panel.json" $newer -NoNewline
     $startup = Get-Startup
     Start-Process $Exe
     Wait-Until { Find-Window 'MeuDeck' } 'o app explicar que o painel é de uma versão mais nova'
@@ -461,7 +502,7 @@ try {
     Save-Screen 'versao-mais-nova'
     (Get-Process MeuDeck).CloseMainWindow() | Out-Null
     Wait-Until { -not (Get-Process MeuDeck -ErrorAction Ignore) } 'o app sair'
-    Assert ((Get-Content "$data/config.json" -Raw) -eq $newer -and (Get-Startup) -eq $startup) 'uma versão antiga não toca no painel de uma mais nova'
+    Assert ((Read-Data 'panel.json') -eq $newer -and (Get-Startup) -eq $startup) 'uma versão antiga não toca no painel de uma mais nova'
 
     Assert (-not (Test-Path "$data/logs/falhas.txt")) 'nenhuma falha registrada pelo app'
 }

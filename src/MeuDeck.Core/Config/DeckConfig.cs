@@ -2,12 +2,12 @@ using System.Text.Json.Serialization;
 
 namespace MeuDeck.Core.Config;
 
-/// <summary>Conteúdo do config.json: as páginas e os botões do painel.</summary>
+/// <summary>Conteúdo do arquivo do painel: as páginas e os botões.</summary>
 /// <param name="KnownScenes">Cenas do OBS que já ganharam um botão, mesmo que ele tenha sido excluído depois.</param>
 public sealed record DeckConfig(int Version, IReadOnlyList<DeckPage> Pages, IReadOnlyList<string>? KnownScenes = null)
 {
     /// <summary>Aumenta quando o app ganha botões prontos ou muda o formato; ver <see cref="ConfigUpgrade"/>.</summary>
-    public const int CurrentVersion = 4;
+    public const int CurrentVersion = 5;
 
     public DeckButton? FindButton(string id) =>
         Pages.SelectMany(page => page.Buttons).FirstOrDefault(button => button.Id == id);
@@ -20,10 +20,11 @@ public sealed record DeckConfig(int Version, IReadOnlyList<DeckPage> Pages, IRea
     /// Acrescenta botões do mesmo tipo na página em que esse tipo mais aparece ou, sem nenhum, na primeira.
     /// Entram no fim, para não tirar as outras teclas do lugar; só o de teste continua depois deles.
     /// </summary>
-    public DeckConfig AddButtons(IReadOnlyList<DeckButton> added)
+    /// <param name="near">Tipo de ação que devem acompanhar, se não for o deles.</param>
+    public DeckConfig AddButtons(IReadOnlyList<DeckButton> added, Type? near = null)
     {
         if (added.Count == 0) return this;
-        var kind = added[0].Action.GetType();
+        var kind = near ?? added[0].Action.GetType();
         var home = Pages.MaxBy(page => page.Buttons.Count(button => button.Action.GetType() == kind));
         return ChangePage(home!.Id, page =>
         {
@@ -84,7 +85,7 @@ public sealed record DeckConfig(int Version, IReadOnlyList<DeckPage> Pages, IRea
     }
 
     public static DeckConfig CreateDefault() =>
-        new(CurrentVersion, [DeckPage.CreateMain([.. DefaultButtons.Spotify, DefaultButtons.Test])]);
+        new(CurrentVersion, [DeckPage.CreateMain([.. DefaultButtons.Playback, .. DefaultButtons.VolumeAndMode, DefaultButtons.Test])]);
 }
 
 public sealed record DeckPage(string Id, string Name, IReadOnlyList<DeckButton> Buttons)
@@ -102,32 +103,62 @@ public sealed record ButtonPlace(string Page, int Index);
 /// </summary>
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
 [JsonDerivedType(typeof(TestAction), "test")]
-[JsonDerivedType(typeof(SpotifyAction), "spotify")]
+[JsonDerivedType(typeof(MediaAction), "spotify")] // o nome é de quando só havia ele
+[JsonDerivedType(typeof(MediaVolumeAction), "mediaVolume")]
+[JsonDerivedType(typeof(MediaModeAction), "mediaMode")]
 [JsonDerivedType(typeof(ObsSceneAction), "obsScene")]
+[JsonDerivedType(typeof(ObsOutputAction), "obsOutput")]
+[JsonDerivedType(typeof(ObsMuteAction), "obsMute")]
 [JsonDerivedType(typeof(AppAction), "app")]
 public abstract record DeckAction;
 
 /// <summary>Mostra uma notificação no PC, para conferir se a conexão funciona.</summary>
 public sealed record TestAction : DeckAction;
 
-/// <summary>Controla o aplicativo do Spotify, e nenhum outro.</summary>
+/// <summary>Controla o que está tocando: o aplicativo do Spotify e nenhum outro ou, no modo YouTube, o navegador.</summary>
 /// <param name="HideSong">A tecla mantém a aparência dela, sem a capa e o nome da música.</param>
-public sealed record SpotifyAction(
-    SpotifyCommand Command,
+public sealed record MediaAction(
+    MediaCommand Command,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool HideSong = false) : DeckAction;
+
+/// <summary>Muda o volume só do que está tocando no modo atual.</summary>
+public sealed record MediaVolumeAction(bool Louder) : DeckAction;
+
+/// <summary>Escolhe de quem as teclas de música e vídeo cuidam.</summary>
+/// <param name="Mode">Nulo troca para o outro.</param>
+public sealed record MediaModeAction(MediaMode? Mode = null) : DeckAction;
 
 /// <summary>Coloca uma cena do OBS no ar.</summary>
 /// <param name="SceneId">Identificador da cena, quando a versão do OBS informa.</param>
 /// <param name="Collection">Coleção de cenas em que ela foi vista pela última vez.</param>
 public sealed record ObsSceneAction(string Scene, string? SceneId = null, string? Collection = null) : DeckAction;
 
+/// <summary>Começa ou encerra a live ou a gravação do OBS.</summary>
+public sealed record ObsOutputAction(ObsOutputKind Output) : DeckAction;
+
+/// <summary>Silencia ou reativa uma entrada de som do OBS, como o microfone.</summary>
+/// <param name="InputId">Identificador da entrada, quando a versão do OBS informa.</param>
+public sealed record ObsMuteAction(string Input, string? InputId = null) : DeckAction;
+
 /// <summary>Abre um aplicativo da lista feita no PC ou traz a janela dele para a frente.</summary>
 /// <param name="App">Identificador na lista. Aqui não há caminho nem comando.</param>
 public sealed record AppAction(string App) : DeckAction;
 
-public enum SpotifyCommand
+public enum MediaCommand
 {
     PlayPause,
     Next,
     Previous,
+}
+
+public enum MediaMode
+{
+    Spotify,
+    YouTube,
+}
+
+public enum ObsOutputKind
+{
+    Stream,
+    Recording,
 }

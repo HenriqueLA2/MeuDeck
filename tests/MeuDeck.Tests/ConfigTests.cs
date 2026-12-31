@@ -11,7 +11,7 @@ public sealed class ConfigTests
         first.Runtime.Config.Save(new DeckConfig(DeckConfig.CurrentVersion,
             [new DeckPage("p", "Transmissão", [new DeckButton("b", "Início", "signal", "#ff0000", new TestAction())])]));
 
-        Assert.Contains("Transmissão", File.ReadAllText(Path.Combine(first.Folder, "config.json")));
+        Assert.Contains("Transmissão", File.ReadAllText(Path.Combine(first.Folder, "panel.json")));
         await using var second = new TestRuntime(first.Folder);
         Assert.Equal("Início", second.Runtime.Config.Current.FindButton("b")?.Name);
     }
@@ -26,14 +26,72 @@ public sealed class ConfigTests
               { "id": "outra", "name": "Outra", "buttons": [] } ] }
             """;
         await using var first = new TestRuntime();
-        File.WriteAllText(Path.Combine(first.Folder, "config.json"), stage1);
+        Inherit(first.Folder, stage1);
 
         await using var second = new TestRuntime(first.Folder);
         var config = second.Runtime.Config.Current;
 
         Assert.Equal(DeckConfig.CurrentVersion, config.Version);
         Assert.Equal(["Minha página", "Outra"], config.Pages.Select(page => page.Name));
-        Assert.Equal(["Anterior", "Tocar", "Próxima", "Meu teste"], config.Pages[0].Buttons.Select(button => button.Name));
+        Assert.Equal(
+            ["Anterior", "Tocar", "Próxima", "Volume −", "Volume +", "Modo", "Meu teste"], config.Pages[0].Buttons.Select(button => button.Name));
+    }
+
+    /// <summary>A 1.0 apagaria um painel com ações que ela não conhece. Por isso o novo vai para outro arquivo.</summary>
+    [Fact]
+    public async Task Painel_de_uma_versao_anterior_e_aproveitado_e_o_arquivo_dela_fica_como_estava()
+    {
+        const string old = """
+            { "version": 4, "pages": [
+              { "id": "main", "name": "Cenas", "buttons": [
+                { "id": "a", "name": "Início", "icon": "scene", "color": "#7048e8", "action": { "type": "obsScene", "scene": "Início" } } ] },
+              { "id": "musica", "name": "Música", "buttons": [
+                { "id": "b", "name": "Pular", "icon": "next", "color": "#1db954", "action": { "type": "spotify", "command": "next" } },
+                { "id": "c", "name": "Aviso", "icon": "bell", "color": "#2f6bff", "action": { "type": "test" } } ] } ] }
+            """;
+        await using var first = new TestRuntime();
+        Inherit(first.Folder, old);
+
+        await using (var second = new TestRuntime(first.Folder))
+        {
+            var pages = second.Runtime.Config.Current.Pages;
+            Assert.Equal(["Início"], pages[0].Buttons.Select(button => button.Name));
+            // As novas acompanham as da música, sem tirar nenhuma do lugar.
+            Assert.Equal(["Pular", "Volume −", "Volume +", "Modo", "Aviso"], pages[1].Buttons.Select(button => button.Name));
+            Assert.True(second.Runtime.Editor.Apply(new Core.Editing.RenamePage("main", "Transmissão")).Ok);
+            Assert.True(second.Runtime.Editor.Apply(new Core.Editing.DeleteButton("media-mode")).Ok);
+        }
+        Assert.Equal(old, File.ReadAllText(Path.Combine(first.Folder, "config.json")));
+
+        await using var third = new TestRuntime(first.Folder);
+        Assert.Equal("Transmissão", third.Runtime.Config.Current.Pages[0].Name);
+        Assert.Null(third.Runtime.Config.Current.FindButton("media-mode")); // o que foi excluído não volta
+    }
+
+    [Fact]
+    public async Task Instalacao_nova_comeca_com_musica_volume_modo_e_o_teste()
+    {
+        await using var test = new TestRuntime(new TestSetup { HasDefaultPanel = true });
+        Assert.Equal(
+            ["Anterior", "Tocar", "Próxima", "Volume −", "Volume +", "Modo", "Testar conexão"],
+            Assert.Single(test.Runtime.Config.Current.Pages).Buttons.Select(button => button.Name));
+        Assert.False(File.Exists(Path.Combine(test.Folder, "config.json")));
+    }
+
+    [Fact]
+    public async Task Quem_tirou_as_teclas_do_spotify_nao_ganha_outras_de_musica()
+    {
+        await using var first = new TestRuntime();
+        Inherit(first.Folder, """{ "version": 4, "pages": [ { "id": "main", "name": "Principal", "buttons": [] } ] }""");
+        await using var second = new TestRuntime(first.Folder);
+        Assert.Empty(second.Runtime.Config.Current.Pages[0].Buttons);
+    }
+
+    /// <summary>Deixa a pasta como uma versão até a 1.2 deixaria.</summary>
+    private static void Inherit(string folder, string content)
+    {
+        File.Delete(Path.Combine(folder, "panel.json"));
+        File.WriteAllText(Path.Combine(folder, "config.json"), content);
     }
 
     [Fact]
@@ -53,7 +111,7 @@ public sealed class ConfigTests
     public async Task Acao_do_spotify_e_gravada_de_forma_legivel()
     {
         await using var test = new TestRuntime();
-        var saved = File.ReadAllText(Path.Combine(test.Folder, "config.json"));
+        var saved = File.ReadAllText(Path.Combine(test.Folder, "panel.json"));
         Assert.Contains("\"command\": \"playPause\"", saved);
     }
 
@@ -64,7 +122,7 @@ public sealed class ConfigTests
     public async Task Arquivo_ilegivel_e_guardado_e_a_copia_de_seguranca_assume(string damaged)
     {
         await using var first = new TestRuntime();
-        var path = Path.Combine(first.Folder, "config.json");
+        var path = Path.Combine(first.Folder, "panel.json");
         var page = new DeckPage("p", "Minha página", []);
         first.Runtime.Config.Save(new DeckConfig(DeckConfig.CurrentVersion, [page]));
         first.Runtime.Config.Save(new DeckConfig(DeckConfig.CurrentVersion, [page, page with { Id = "q" }]));
@@ -73,13 +131,13 @@ public sealed class ConfigTests
         await using var second = new TestRuntime(first.Folder);
 
         Assert.Equal("Minha página", Assert.Single(second.Runtime.Config.Current.Pages).Name);
-        Assert.Equal(damaged, File.ReadAllText(Assert.Single(Directory.GetFiles(first.Folder, "config.json.damaged-*"))));
+        Assert.Equal(damaged, File.ReadAllText(Assert.Single(Directory.GetFiles(first.Folder, "panel.json.damaged-*"))));
         Assert.Contains("cópia anterior", Assert.Single(second.Runtime.OpeningProblems));
     }
 
     /// <summary>Ao ligar o PC, um antivírus pode segurar os arquivos bem na hora em que o MeuDeck abre.</summary>
     [Theory]
-    [InlineData("config.json")]
+    [InlineData("panel.json")]
     [InlineData("security.json")]
     public async Task Arquivo_em_uso_por_instantes_e_lido_inteiro(string name)
     {
@@ -102,13 +160,13 @@ public sealed class ConfigTests
     public async Task Arquivo_que_continua_em_uso_impede_de_abrir_em_vez_de_comecar_outro()
     {
         await using var first = new TestRuntime();
-        var path = Path.Combine(first.Folder, "config.json");
+        var path = Path.Combine(first.Folder, "panel.json");
         var before = File.ReadAllText(path);
         using (Hold(path))
         {
             var problem = Assert.Throws<DataFileException>(() => new TestRuntime(first.Folder));
             Assert.True(problem.CanRetry);
-            Assert.Contains("config.json", problem.Message);
+            Assert.Contains("panel.json", problem.Message);
         }
         Assert.Equal(before, File.ReadAllText(path));
         await using var second = new TestRuntime(first.Folder); // liberado o arquivo, abre normalmente
@@ -116,7 +174,7 @@ public sealed class ConfigTests
 
     /// <summary>Abrir por engano um .exe antigo não pode apagar o que a versão nova guardou.</summary>
     [Theory]
-    [InlineData("config.json", "pages")]
+    [InlineData("panel.json", "pages")]
     [InlineData("security.json", "devices")]
     public async Task Arquivo_de_uma_versao_mais_nova_nao_e_tocado(string name, string property)
     {

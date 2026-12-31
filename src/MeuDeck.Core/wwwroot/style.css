@@ -95,6 +95,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
   overflow-wrap: anywhere;
   font-size: clamp(12px, var(--key) * .112, 16px);
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
   line-height: 1.2;
   text-align: center;
 }
@@ -192,7 +193,12 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 .cap[data-result="ok"]::after { animation: confirm .5s; }
 .cap[data-result="error"] { --ring: var(--red); animation: shake .32s; }
 .cap[data-result="error"]::after { animation: confirm .9s; }
-.cap[aria-busy="true"] .icon { animation: wait 1s infinite alternate; }
+.cap[aria-busy="true"] .icon, .cap[data-busy] .icon { animation: wait 1s infinite alternate; }
+
+/* Esperando o segundo toque: acende por inteiro e pisca até ele vir ou o tempo passar. */
+[data-light="on"] .cap[data-armed] { color: var(--ink); }
+[data-light="on"] .cap[data-armed]::before { filter: none; }
+.cap[data-armed]::after { --ring: #fff; animation: ask .45s infinite alternate; }
 
 /* ---------- Painel ---------- */
 
@@ -360,6 +366,27 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 
 .lamp[data-state="online"] { background: var(--green); box-shadow: 0 0 10px var(--green); }
 .lamp:not([data-state="online"]) { animation: wait .8s infinite alternate; }
+
+/* Ao vivo e gravando. O vermelho cheio é só de quem está no ar para outras pessoas. */
+.sign {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 8px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.sign svg { width: 16px; height: 16px; }
+.sign[data-kind="live"] { background: #c4201a; }
+.sign[data-kind="recording"] { background: var(--cap); }
+.sign[data-kind="recording"] svg { color: var(--on-air); }
+.sign[data-trouble] { background: #7a5200; }
+.sign[data-trouble] svg { animation: wait .6s infinite alternate; }
 
 .status { flex: 1; min-width: 0; color: var(--muted); font-size: 14px; line-height: 1.3; }
 .deck[data-light="off"] .status { color: var(--text); }
@@ -723,6 +750,8 @@ button.row:active strong { opacity: .6; }
 
   .deck[data-light="on"] .status { opacity: 0; pointer-events: none; }
 
+  .sign { flex-direction: column; gap: 2px; margin: 0 0 4px; padding: 6px 3px; font-size: 12px; }
+
   .help { width: 48px; padding: 0; }
   .help svg { display: block; width: 24px; height: 24px; margin: auto; }
   .help span { display: none; }
@@ -753,8 +782,17 @@ button.row:active strong { opacity: .6; }
   75% { transform: translateX(-3px); }
 }
 
+@keyframes ask { from { opacity: 1; } to { opacity: .25; } }
+
 @keyframes wait { to { opacity: .35; } }
 
 @media (prefers-reduced-motion: reduce) {
-  *, ::before, ::after { animation-duration: .01ms !important; animation-delay: 0s !important; transition-duration: .01ms !important; }
+  *, ::before, ::after {
+    animation-duration: .01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+
+  .cap[data-armed]::after { opacity: 1; }
 }

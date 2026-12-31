@@ -22,7 +22,7 @@ internal sealed record AppsFile(int Version, IReadOnlyList<AllowedApp> Apps)
 
 /// <summary>
 /// Os aplicativos que o celular pode abrir. Ficam em um arquivo próprio, o apps.json, porque o
-/// config.json guarda os botões, que também mudam pelo celular. Nesta lista, só o PC mexe.
+/// arquivo do painel guarda os botões, que também mudam pelo celular. Nesta lista, só o PC mexe.
 /// </summary>
 public sealed class AllowedApps
 {

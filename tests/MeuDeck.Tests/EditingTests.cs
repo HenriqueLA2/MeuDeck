@@ -27,7 +27,7 @@ public sealed class EditingTests : IAsyncDisposable
 
         await using var again = new TestRuntime(_test.Folder);
         Assert.Equal(
-            new DeckButton(id!, "Pular", "music", Red, new SpotifyAction(SpotifyCommand.Next)),
+            new DeckButton(id!, "Pular", "music", Red, new MediaAction(MediaCommand.Next)),
             again.Runtime.Config.Current.FindButton(id!));
     }
 
@@ -35,7 +35,7 @@ public sealed class EditingTests : IAsyncDisposable
     public void Mudar_a_aparencia_mantem_a_acao()
     {
         Done(new ChangeButton(Next, "Pular", "star", Red));
-        Assert.Equal(new DeckButton(Next, "Pular", "star", Red, new SpotifyAction(SpotifyCommand.Next)), Find(Next));
+        Assert.Equal(new DeckButton(Next, "Pular", "star", Red, new MediaAction(MediaCommand.Next)), Find(Next));
     }
 
     [Fact]
@@ -111,13 +111,13 @@ public sealed class EditingTests : IAsyncDisposable
     [Fact]
     public void Lista_de_acoes_explica_o_que_falta_e_nao_revela_onde_os_programas_estao()
     {
-        _test.Runtime.Apps.Choose([new AppChoice("Navegador", @"C:\Programas\navegador.exe", FakeSpotify.Cover(1))]);
+        _test.Runtime.Apps.Choose([new AppChoice("Navegador", @"C:\Programas\navegador.exe", FakeMedia.Cover(1))]);
         var groups = _test.Runtime.Editor.Catalog.Groups.ToDictionary(group => group.Name);
-        Assert.Equal(["Spotify", "Cenas do OBS", "Aplicativos", "Outras"], groups.Keys);
+        Assert.Equal(["Música e vídeo", "Cenas do OBS", "Controles do OBS", "Aplicativos", "Outras"], groups.Keys);
         Assert.Equal("O OBS não foi encontrado no PC.", groups["Cenas do OBS"].Note);
 
         var app = Assert.Single(groups["Aplicativos"].Offers);
-        Assert.Equal(("Navegador", FakeSpotify.Cover(1).Path), (app.Label, app.IconImage));
+        Assert.Equal(("Navegador", FakeMedia.Cover(1).Path), (app.Label, app.IconImage));
         Assert.DoesNotContain("navegador.exe", app.ToString());
         var keys = groups.Values.SelectMany(group => group.Offers).Select(offer => offer.Key).ToList();
         Assert.Equal(keys.Distinct(), keys);
@@ -231,10 +231,10 @@ public sealed class EditingTests : IAsyncDisposable
     public void Tecla_da_musica_sem_a_capa_fica_com_o_nome_e_o_icone_escolhidos()
     {
         var plain = Done(new CreateButton("main", "Som", "music", Red, "spotify-play-pause-plain"))!;
-        _test.Spotify.Play("Águas de março", cover: FakeSpotify.Cover(1));
+        _test.Media.Play("Águas de março", cover: FakeMedia.Cover(1));
 
         Assert.Equal(new ButtonState(), StateOf(plain));
-        Assert.Equal(("Águas de março", FakeSpotify.Cover(1).Path, "pause"), (StateOf(Play).Name, StateOf(Play).Image, StateOf(Play).Icon));
+        Assert.Equal(("Águas de março", FakeMedia.Cover(1).Path, "pause"), (StateOf(Play).Name, StateOf(Play).Image, StateOf(Play).Icon));
         Done(new ChangeButton(Play, "Tocar", "headphones", Red));
         Assert.Null(StateOf(Play).Icon);
     }
@@ -242,7 +242,7 @@ public sealed class EditingTests : IAsyncDisposable
     [Fact]
     public void Icone_escolhido_pela_pessoa_fica_no_lugar_do_icone_do_aplicativo()
     {
-        _test.Runtime.Apps.Choose([new AppChoice("Navegador", "navegador.exe", FakeSpotify.Cover(1))]);
+        _test.Runtime.Apps.Choose([new AppChoice("Navegador", "navegador.exe", FakeMedia.Cover(1))]);
         var button = Page().Buttons.Single(button => button.Name == "Navegador");
         Assert.NotNull(StateOf(button.Id).IconImage);
         Done(new ChangeButton(button.Id, "Navegador", "globe", Red));
@@ -254,7 +254,7 @@ public sealed class EditingTests : IAsyncDisposable
     [Fact]
     public void Sem_conseguir_gravar_nada_muda_e_o_celular_fica_sabendo()
     {
-        var obstacle = Directory.CreateDirectory(Path.Combine(_test.Folder, "config.json.tmp"));
+        var obstacle = Directory.CreateDirectory(Path.Combine(_test.Folder, "panel.json.tmp"));
         Refused(new DeleteButton(Next), "não conseguiu guardar");
         obstacle.Delete();
         Done(new DeleteButton(Next));
@@ -265,7 +265,7 @@ public sealed class EditingTests : IAsyncDisposable
     {
         const string button = """{ "id": "b", "name": "Botão", "icon": "star", "color": "#ff0000", "action": { "type": "test" } }""";
         File.WriteAllText(
-            Path.Combine(_test.Folder, "config.json"),
+            Path.Combine(_test.Folder, "panel.json"),
             $$"""{ "version": 4, "pages": [ { "id": "p", "name": "A", "buttons": [ {{button}}, {{button}} ] }, { "id": "p", "name": "B", "buttons": [ {{button}} ] } ] }""");
         await using var again = new TestRuntime(_test.Folder);
         var pages = again.Runtime.Config.Current.Pages;
@@ -280,7 +280,7 @@ public sealed class EditingTests : IAsyncDisposable
     [Fact]
     public async Task Arquivo_sem_paginas_ganha_uma_para_o_celular_poder_criar_teclas()
     {
-        File.WriteAllText(Path.Combine(_test.Folder, "config.json"), """{ "version": 4, "pages": [] }""");
+        File.WriteAllText(Path.Combine(_test.Folder, "panel.json"), """{ "version": 4, "pages": [] }""");
         await using var again = new TestRuntime(_test.Folder);
         Assert.True(again.Runtime.Editor.Apply(new CreateButton("main", "", "next", Red, Next)).Ok);
     }

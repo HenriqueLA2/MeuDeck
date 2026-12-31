@@ -1,5 +1,4 @@
 using MeuDeck.Core.Config;
-using MeuDeck.Core.Security;
 
 namespace MeuDeck.Core.Actions;
 
@@ -17,9 +16,9 @@ public sealed class TestActionHandler(IDesktopNotifier notifier) : IActionHandle
 
     public ActionOffer Describe(DeckAction action) => DefaultButtons.TestOffer;
 
-    public Task<ActionResult> ExecuteAsync(DeckAction action, PairedDevice device, CancellationToken cancellation)
+    public Task<ActionResult> ExecuteAsync(DeckAction action, Press press, CancellationToken cancellation)
     {
-        notifier.Notify("Conexão funcionando", $"Toque recebido de {device.Name}.");
+        notifier.Notify("Conexão funcionando", $"Toque recebido de {press.Device.Name}.");
         return Task.FromResult(new ActionResult(true, "O PC recebeu o toque."));
     }
 }

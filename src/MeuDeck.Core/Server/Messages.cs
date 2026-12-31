@@ -1,6 +1,7 @@
 using MeuDeck.Core.Actions;
 using MeuDeck.Core.Config;
 using MeuDeck.Core.Editing;
+using MeuDeck.Core.Obs;
 
 namespace MeuDeck.Core.Server;
 
@@ -9,7 +10,8 @@ namespace MeuDeck.Core.Server;
 /// "catalog" para saber o que pode pôr em uma tecla e "edit" para mudar o painel. Não há campo para
 /// comando, caminho ou parâmetro.
 /// </summary>
-internal sealed record ClientMessage(string Type, long Seq, string? Button = null, DeckEdit? Edit = null);
+/// <param name="Confirmed">É o segundo toque, pedido pelo PC antes de algo que não se desfaz.</param>
+internal sealed record ClientMessage(string Type, long Seq, string? Button = null, DeckEdit? Edit = null, bool Confirmed = false);
 
 internal static class ServerMessages
 {
@@ -31,12 +33,14 @@ internal static class ServerMessages
     /// <summary>Vai junto em uma mensagem só, para a tecla e o nome da música nunca discordarem.</summary>
     public static object Live(LiveState live)
     {
-        var spotify = live.Spotify;
+        var media = live.Media;
         return new
         {
             type = "live",
             live.Buttons,
-            nowPlaying = spotify.Title.Length > 0 ? new { spotify.Title, spotify.Artist } : null,
+            nowPlaying = media.Title.Length > 0 ? new { media.Title, media.Artist } : null,
+            stream = Describe(live.Obs.Stream),
+            recording = Describe(live.Obs.Recording),
         };
     }
 
@@ -53,9 +57,14 @@ internal static class ServerMessages
 
     public static object Pong(long seq) => new { type = "pong", seq };
 
-    public static object Result(long seq, ActionResult result) => new { type = "result", seq, result.Ok, result.Message };
+    public static object Result(long seq, ActionResult result) =>
+        new { type = "result", seq, result.Ok, result.Message, confirm = result.NeedsConfirmation ? true : (bool?)null };
 
     public static object Result(long seq, EditResult result) => new { type = "result", seq, result.Ok, result.Message, result.Id };
+
+    /// <summary>Aparece na barra do painel, mesmo que não haja uma tecla para isso.</summary>
+    private static object? Describe(ObsOutput output) =>
+        output.IsRunning ? new { output.Elapsed, output.IsPaused, output.IsReconnecting } : null;
 
     private static object Offer(ActionOffer offer, string? group = null) =>
         new { offer.Key, group, offer.Label, offer.Name, offer.Icon, offer.Color, offer.IconImage, offer.Note };

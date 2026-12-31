@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.WebSockets;
 using System.Security.Cryptography;
@@ -28,6 +29,11 @@ public sealed class FakeObs(string password = "segredo", bool reportsIds = true)
     private string _collection = "Principal";
     private List<string> _scenes = ["Início", "Jogo", "Câmera"];
     private int _requestsBeforeReady;
+    private readonly List<FakeInput> _inputs =
+    [
+        new("Áudio do desktop", "wasapi_output_capture"), new("Mic/Aux", "wasapi_input_capture"), new("Logotipo", "image_source", HasSound: false),
+    ];
+    private readonly Dictionary<string, FakeOutput> _outputs = new() { ["Stream"] = new(), ["Record"] = new() };
 
     public int Port { get; private set; }
 
@@ -37,6 +43,21 @@ public sealed class FakeObs(string password = "segredo", bool reportsIds = true)
     public TimeSpan Transition { get; set; }
 
     public bool ReportsIds { get; set; } = reportsIds;
+
+    /// <summary>Quanto o site de lives leva para aceitar a conexão.</summary>
+    public TimeSpan ConnectTime { get; set; } = TimeSpan.FromMilliseconds(50);
+
+    /// <summary>O site de lives não responde: o OBS desiste e mostra um aviso na tela do PC.</summary>
+    public bool StreamFails { get; set; }
+
+    /// <summary>Imita uma versão que não atende a pedidos sobre som, live e gravação.</summary>
+    public bool OnlyKnowsScenes { get; set; }
+
+    public bool IsStreaming => _outputs["Stream"].IsActive;
+
+    public bool IsRecording => _outputs["Record"].IsActive;
+
+    public bool IsMuted(string input) => _inputs.Single(candidate => candidate.Name == input).IsMuted;
 
     public int Connections { get; private set; }
 
@@ -133,6 +154,41 @@ public sealed class FakeObs(string password = "segredo", bool reportsIds = true)
         await SendEventAsync("CurrentSceneCollectionChanged", new JsonObject { ["sceneCollectionName"] = name });
     }
 
+    public async Task MuteAsync(string input, bool isMuted)
+    {
+        var index = _inputs.FindIndex(candidate => candidate.Name == input);
+        _inputs[index] = _inputs[index] with { IsMuted = isMuted };
+        var details = DescribeInput(_inputs[index]);
+        details["inputMuted"] = isMuted;
+        await SendEventAsync("InputMuteStateChanged", details);
+    }
+
+    public async Task RenameInputAsync(string before, string after)
+    {
+        var index = _inputs.FindIndex(candidate => candidate.Name == before);
+        _inputs[index] = _inputs[index] with { Name = after };
+        var details = DescribeInput(_inputs[index]);
+        details["oldInputName"] = before;
+        await SendEventAsync("InputNameChanged", details);
+    }
+
+    public Task StartOutputAsync(string kind) => ChangeOutputAsync(kind, isActive: true);
+
+    public Task StopOutputAsync(string kind) => ChangeOutputAsync(kind, isActive: false);
+
+    /// <summary>A internet cai no meio da live. O aviso diz que ela parou, mas quem pergunta fica sabendo que o OBS insiste.</summary>
+    public async Task DropStreamAsync()
+    {
+        _outputs["Stream"].IsReconnecting = true;
+        await SendOutputEventAsync("Stream", "RECONNECTING", isActive: false);
+    }
+
+    public async Task PauseRecordingAsync()
+    {
+        _outputs["Record"].Pause();
+        await SendOutputEventAsync("Record", "PAUSED", isActive: false);
+    }
+
     /// <summary>Começa a fechar. Versões antigas ainda respondem, enquanto as cenas vão sumindo da memória.</summary>
     public async Task StartClosingAsync()
     {
@@ -197,6 +253,25 @@ public sealed class FakeObs(string password = "segredo", bool reportsIds = true)
                 if (scene is null) (code, comment) = (600, "No source was found.");
                 else await SwitchAsync(scene);
                 break;
+            case var type when !OnlyKnowsScenes && AnswerAboutOutput(type) is { } answer:
+                (code, data) = answer;
+                break;
+            case "GetSpecialInputs" when !OnlyKnowsScenes:
+                data = new JsonObject { ["desktop1"] = _inputs[0].Name, ["desktop2"] = null, ["mic1"] = _inputs[1].Name, ["mic2"] = null };
+                break;
+            case "GetInputList" when !OnlyKnowsScenes:
+                data = new JsonObject { ["inputs"] = new JsonArray([.. _inputs.Select(DescribeInput)]) };
+                break;
+            case "GetInputMute" or "SetInputMute" when !OnlyKnowsScenes:
+                var input = _inputs.FirstOrDefault(candidate => candidate.Name == (string?)request["requestData"]!["inputName"]);
+                if (input is null) (code, comment) = (600, "No source was found.");
+                else if (!input.HasSound) (code, comment) = (604, "The specified input does not support audio.");
+                else if ((bool?)request["requestData"]!["inputMuted"] is { } isMuted) await MuteAsync(input.Name, isMuted);
+                else data = new JsonObject { ["inputMuted"] = input.IsMuted };
+                break;
+            default:
+                (code, comment) = (204, "Your request type is not valid.");
+                break;
         }
         var response = new JsonObject
         {
@@ -205,6 +280,39 @@ public sealed class FakeObs(string password = "segredo", bool reportsIds = true)
         };
         if (data is not null) response["responseData"] = data;
         await SendAsync(socket, 7, response);
+    }
+
+    /// <summary>Nulo se o pedido não é sobre live nem gravação.</summary>
+    private (int Code, JsonObject? Data)? AnswerAboutOutput(string request)
+    {
+        if (_outputs.Keys.FirstOrDefault(request.Contains) is not { } kind) return null;
+        var output = _outputs[kind];
+        if (request.StartsWith("Get")) return (100, output.Describe());
+        var isStart = request.StartsWith("Start");
+        if (isStart == output.IsActive) return (isStart ? 500 : 501, null);
+        // Como no OBS de verdade: o pedido é aceito na hora, e o resultado vem depois, nos avisos.
+        _ = Task.Run(() => ChangeOutputAsync(kind, isStart));
+        return (100, null);
+    }
+
+    private async Task ChangeOutputAsync(string kind, bool isActive)
+    {
+        var output = _outputs[kind];
+        await SendOutputEventAsync(kind, isActive ? "STARTING" : "STOPPING", isActive: false);
+        await Task.Delay(ConnectTime);
+        var works = !isActive || kind != "Stream" || !StreamFails;
+        output.Set(isActive && works);
+        await SendOutputEventAsync(kind, output.IsActive ? "STARTED" : "STOPPED", output.IsActive);
+    }
+
+    private Task SendOutputEventAsync(string kind, string state, bool isActive) => SendEventAsync(
+        $"{kind}StateChanged", new JsonObject { ["outputActive"] = isActive, ["outputState"] = $"OBS_WEBSOCKET_OUTPUT_{state}" });
+
+    private JsonObject DescribeInput(FakeInput input)
+    {
+        var description = new JsonObject { ["inputName"] = input.Name, ["inputKind"] = input.Kind, ["unversionedInputKind"] = input.Kind };
+        if (ReportsIds) description["inputUuid"] = input.Id;
+        return description;
     }
 
     private JsonArray DescribeScenes() =>
@@ -255,6 +363,35 @@ public sealed class FakeObs(string password = "segredo", bool reportsIds = true)
         {
             return null;
         }
+    }
+
+    private sealed record FakeInput(string Name, string Kind, bool HasSound = true, bool IsMuted = false)
+    {
+        public string Id { get; } = Guid.NewGuid().ToString();
+    }
+
+    private sealed class FakeOutput
+    {
+        private readonly Stopwatch _time = new();
+
+        public bool IsActive { get; private set; }
+
+        public bool IsReconnecting { get; set; }
+
+        public void Set(bool isActive)
+        {
+            (IsActive, IsReconnecting) = (isActive, false);
+            if (isActive) _time.Restart();
+            else _time.Reset();
+        }
+
+        public void Pause() => _time.Stop();
+
+        public JsonObject Describe() => new()
+        {
+            ["outputActive"] = IsActive, ["outputReconnecting"] = IsReconnecting, ["outputPaused"] = IsActive && !_time.IsRunning,
+            ["outputDuration"] = _time.ElapsedMilliseconds, ["outputTimecode"] = "00:00:00.000",
+        };
     }
 
     private static string Hash(string text) => Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(text)));

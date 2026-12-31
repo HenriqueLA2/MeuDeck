@@ -3,13 +3,14 @@ using MeuDeck.Core.Apps;
 using MeuDeck.Core.Config;
 using MeuDeck.Core.Images;
 using MeuDeck.Core.Security;
+using MeuDeck.Core.Server;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace MeuDeck.Tests;
 
 public sealed class AppTests : IAsyncDisposable
 {
-    private static readonly AppChoice Browser = new("Navegador", @"C:\Programas\navegador.exe", FakeSpotify.Cover(1));
+    private static readonly AppChoice Browser = new("Navegador", @"C:\Programas\navegador.exe", FakeMedia.Cover(1));
     private static readonly AppChoice Chat = new("Bate-papo", @"shell:AppsFolder\Chat", null);
 
     private readonly TestRuntime _test = new();
@@ -21,7 +22,7 @@ public sealed class AppTests : IAsyncDisposable
     {
         _test.Runtime.Apps.Choose([Browser, Chat]);
         Assert.Equal(["Anterior", "Tocar", "Próxima", "Navegador", "Bate-papo", "Testar conexão"], ButtonNames());
-        Assert.Equal(FakeSpotify.Cover(1).Path, StateOf("Navegador").IconImage);
+        Assert.Equal(FakeMedia.Cover(1).Path, StateOf("Navegador").IconImage);
         Assert.Null(StateOf("Bate-papo").IconImage);
     }
 
@@ -85,7 +86,7 @@ public sealed class AppTests : IAsyncDisposable
         _test.Runtime.Apps.Choose([Browser, Chat]);
         var removed = Find("Navegador");
         _test.Runtime.Apps.Choose([Chat]);
-        // Como se alguém editasse o config.json à mão, ou o celular mandasse um botão adulterado.
+        // Como se alguém editasse o panel.json à mão, ou o celular mandasse um botão adulterado.
         foreach (var target in new[] { ((AppAction)removed.Action).App, Browser.Target, "cmd.exe", "" })
         {
             var button = removed with { Id = Guid.NewGuid().ToString(), Name = "Intruso", Action = new AppAction(target) };
@@ -100,7 +101,7 @@ public sealed class AppTests : IAsyncDisposable
     public void Caminho_do_programa_nao_vai_para_o_arquivo_dos_botoes()
     {
         _test.Runtime.Apps.Choose([Browser, Chat]);
-        var buttons = File.ReadAllText(Path.Combine(_test.Folder, "config.json"));
+        var buttons = File.ReadAllText(Path.Combine(_test.Folder, "panel.json"));
         Assert.Contains("Navegador", buttons);
         Assert.DoesNotContain("navegador.exe", buttons);
         Assert.DoesNotContain("AppsFolder", buttons);
@@ -112,7 +113,7 @@ public sealed class AppTests : IAsyncDisposable
         _test.Runtime.Apps.Choose([Browser, Chat]);
         await using var again = new TestRuntime(_test.Folder);
         Assert.Equal(_test.Runtime.Apps.All, again.Runtime.Apps.All);
-        Assert.Equal(FakeSpotify.Cover(1), again.Runtime.Apps.IconOf(again.Runtime.Apps.All[0].Id));
+        Assert.Equal(FakeMedia.Cover(1), again.Runtime.Apps.IconOf(again.Runtime.Apps.All[0].Id));
         Assert.Contains(again.Runtime.Config.Current.Pages[0].Buttons, button => button.Name == "Bate-papo");
     }
 
@@ -140,11 +141,12 @@ public sealed class AppTests : IAsyncDisposable
         var apps = new AllowedApps(Directory.CreateDirectory(Path.Combine(_test.Folder, "outra")).FullName, NullLogger<AllowedApps>.Instance);
         apps.Choose([Browser, Chat]);
         var isWatched = false;
-        await using var open = new OpenApps(apps, desktop, () => isWatched, TimeSpan.FromMilliseconds(20), NullLogger<OpenApps>.Instance);
+        var open = new OpenApps(apps, desktop, NullLogger<OpenApps>.Instance);
+        await using var watch = new PanelWatch(() => isWatched, TimeSpan.FromMilliseconds(20), open.Refresh);
         var changes = 0;
         open.Changed += () => changes++;
         await desktop.OpenAsync(apps.All[0], CancellationToken.None);
-        open.Start();
+        watch.Start();
 
         await Task.Delay(200, TestContext.Current.CancellationToken);
         Assert.Equal(0, desktop.Looks);
@@ -171,7 +173,7 @@ public sealed class AppTests : IAsyncDisposable
     private ButtonState StateOf(string name) => _test.Runtime.Live.Buttons[Find(name).Id];
 
     private Task<ActionResult> PressAsync(string name) => _test.Runtime.Actions.PressAsync(
-        Find(name).Id, new PairedDevice("id", "Celular", "", default, default), CancellationToken.None);
+        Find(name).Id, new Press(new PairedDevice("id", "Celular", "", default, default)), CancellationToken.None);
 
     private static async Task UntilAsync(Func<bool> check)
     {

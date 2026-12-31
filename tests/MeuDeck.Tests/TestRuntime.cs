@@ -10,7 +10,7 @@ using MeuDeck.Core.Obs;
 using MeuDeck.Core.Config;
 using MeuDeck.Core.Security;
 using MeuDeck.Core.Images;
-using MeuDeck.Core.Spotify;
+using MeuDeck.Core.Media;
 using Microsoft.Extensions.Time.Testing;
 
 namespace MeuDeck.Tests;
@@ -20,6 +20,12 @@ internal sealed record TestSetup
 {
     /// <summary>Pasta de outro teste, para reabrir com os mesmos arquivos.</summary>
     public string? Folder { get; init; }
+
+    /// <summary>
+    /// Começa com o painel de uma instalação nova. Os outros testes usam um pequeno, para não mudarem a cada tecla
+    /// pronta que o app ganhar.
+    /// </summary>
+    public bool HasDefaultPanel { get; init; }
 
     public IReadOnlyList<LanAddress> Addresses { get; init; } = [];
 
@@ -38,6 +44,14 @@ internal sealed record TestSetup
 /// <summary>Um MeuDeck completo em pasta temporária, com servidor HTTPS de verdade.</summary>
 internal sealed class TestRuntime : IAsyncDisposable
 {
+    private const string SmallPanel = """
+        { "version": 5, "pages": [ { "id": "main", "name": "Principal", "buttons": [
+          { "id": "spotify-previous", "name": "Anterior", "icon": "previous", "color": "#1db954", "action": { "type": "spotify", "command": "previous" } },
+          { "id": "spotify-play-pause", "name": "Tocar", "icon": "play", "color": "#1db954", "action": { "type": "spotify", "command": "playPause" } },
+          { "id": "spotify-next", "name": "Próxima", "icon": "next", "color": "#1db954", "action": { "type": "spotify", "command": "next" } },
+          { "id": "test-connection", "name": "Testar conexão", "icon": "signal", "color": "#2f6bff", "action": { "type": "test" } } ] } ] }
+        """;
+
     private readonly bool _ownsFolder;
 
     public TestRuntime(string? folder = null, params LanAddress[] addresses) : this(new TestSetup { Folder = folder, Addresses = addresses })
@@ -48,6 +62,7 @@ internal sealed class TestRuntime : IAsyncDisposable
     {
         _ownsFolder = setup.Folder is null;
         Folder = setup.Folder ?? Directory.CreateTempSubdirectory("meudeck-teste-").FullName;
+        if (_ownsFolder && !setup.HasDefaultPanel) File.WriteAllText(Path.Combine(Folder, "panel.json"), SmallPanel);
         Addresses = setup.Addresses;
         Time = new FakeTimeProvider(setup.Now);
         Runtime = new DeckRuntime(new DeckRuntimeOptions
@@ -56,11 +71,11 @@ internal sealed class TestRuntime : IAsyncDisposable
             MachineName = "PC-TESTE",
             Protector = setup.Protector,
             Notifier = Notifier,
-            CreateSpotifyPlayer = _ => Spotify,
             ReadObsSettings = () => ObsSettings,
             ObsRetryDelay = TimeSpan.FromMilliseconds(100),
             CreateDesktopApps = _ => Desktop,
-            OpenAppsInterval = TimeSpan.FromMilliseconds(50),
+            CreateMediaPlayer = _ => Media,
+            WatchInterval = TimeSpan.FromMilliseconds(50),
             DiscoverAddresses = () => Addresses,
             PortPatience = setup.PortPatience,
             AppVersion = setup.AppVersion is null ? null : Version.Parse(setup.AppVersion),
@@ -83,7 +98,7 @@ internal sealed class TestRuntime : IAsyncDisposable
 
     public RecordingNotifier Notifier { get; } = new();
 
-    public FakeSpotify Spotify { get; } = new();
+    public FakeMedia Media { get; } = new();
 
     public FakeDesktop Desktop { get; } = new();
 
@@ -140,36 +155,68 @@ internal sealed class RecordingNotifier : IDesktopNotifier
     }
 }
 
-internal sealed class FakeSpotify : ISpotifyPlayer
+/// <summary>Um player de mentira: anota o que recebeu, e o teste diz o que está tocando em cada modo.</summary>
+internal sealed class FakeMedia : IMediaPlayer
 {
+    private readonly Dictionary<MediaMode, MediaState> _states = new()
+    {
+        [MediaMode.Spotify] = MediaState.Closed, [MediaMode.YouTube] = MediaState.Closed,
+    };
+
     /// <summary>Um PNG não precisa estar completo para o servidor: só o começo é conferido.</summary>
     public static PanelImage Cover(byte variation = 0) =>
         PanelImage.TryCreate([0x89, (byte)'P', (byte)'N', (byte)'G', variation])!;
 
-    public SpotifyState State { get; private set; } = SpotifyState.Closed;
+    public MediaMode Mode { get; set; }
+
+    public MediaState State => _states[Mode];
 
     public string Details => "de mentira";
 
-    public List<SpotifyCommand> Commands { get; } = [];
+    public List<(MediaMode Mode, MediaCommand Command)> Commands { get; } = [];
+
+    public List<int> Volumes { get; } = [];
+
+    public int Openings { get; private set; }
+
+    /// <summary>Quantas vezes alguém pediu para conferir o volume.</summary>
+    public int Looks { get; private set; }
 
     public bool Accepts { get; set; } = true;
 
+    public bool IsSpotifyInstalled { get; set; } = true;
+
     public event Action? StateChanged;
 
-    public void Play(string title, string artist = "Artista", PanelImage? cover = null) =>
-        Change(new SpotifyState(true, true, true, true, title, artist, cover));
+    public void Play(string title, string artist = "Artista", PanelImage? cover = null, MediaMode mode = MediaMode.Spotify) =>
+        Change(new MediaState(true, true, true, true, title, artist, cover, Volume: 50), mode);
 
-    public void Change(SpotifyState state)
+    public void Change(MediaState state, MediaMode mode = MediaMode.Spotify)
     {
-        State = state;
+        _states[mode] = state;
         StateChanged?.Invoke();
     }
 
-    public Task<bool> SendAsync(SpotifyCommand command, CancellationToken cancellation)
+    public Task<bool> SendAsync(MediaCommand command, CancellationToken cancellation)
     {
-        Commands.Add(command);
+        Commands.Add((Mode, command));
         return Task.FromResult(Accepts);
     }
+
+    public Task<bool> SetVolumeAsync(int volume, CancellationToken cancellation)
+    {
+        Volumes.Add(volume);
+        if (Accepts) Change(State with { Volume = volume }, Mode);
+        return Task.FromResult(Accepts);
+    }
+
+    public Task<bool> OpenSpotifyAsync(CancellationToken cancellation)
+    {
+        Openings++;
+        return Task.FromResult(IsSpotifyInstalled);
+    }
+
+    public void Refresh() => Looks++;
 }
 
 /// <summary>Um Windows de mentira: anota o que foi aberto e deixa o teste dizer o que tem janela.</summary>

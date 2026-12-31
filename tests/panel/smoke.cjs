@@ -1,8 +1,10 @@
 // Pareia um navegador com um MeuDeck já aberto e usa os botões.
 // Uso: node smoke.cjs <pin> <endereço> <senha do OBS>
 const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const path = require('node:path');
 const { ObsClient } = require('./obs-client.cjs');
-const { Finger, TEST_KEY, arrive, launch, openPhone, pair } = require('./phone.cjs');
+const { Finger, TEST_KEY, arrive, launch, openPhone, pair, until } = require('./phone.cjs');
 
 const PLAY_KEY = '.key[aria-label^="Tocar"]';
 
@@ -18,6 +20,7 @@ const PLAY_KEY = '.key[aria-label^="Tocar"]';
 
     await controlSpotify(page);
     await controlObs(page, obsPassword);
+    await controlLive(page, obsPassword);
     await editDeck(page);
     assert.deepEqual(errors, []);
   } finally {
@@ -113,6 +116,56 @@ async function controlObs(page, password) {
   assert.equal(await page.locator(`.key[aria-label="${onlyHere}"][data-idle]`).count(), 1);
   console.log('ok  trocar de coleção de cenas não tira nenhuma tecla');
   obs.close();
+}
+
+/** Live, gravação e microfone. A live vai para um servidor deste próprio PC, que joga tudo fora. */
+async function controlLive(page, password) {
+  const obs = await ObsClient.connect(password);
+  const site = spawn(process.execPath, [path.join(__dirname, 'rtmp-sink.cjs')], { stdio: 'ignore' });
+  const key = (name, state = '') => `.key[aria-label^="${name}"]${state}`;
+  const tapTwice = async (name) => {
+    await page.tap(key(name));
+    await page.waitForSelector(key(name, '[data-armed]'));
+    await page.waitForTimeout(500);
+    await page.tap(key(name));
+  };
+  try {
+    await page.tap('[aria-label="Ajustes"]');
+    await page.tap('text=Editar o painel');
+    for (const label of ['Começar ou encerrar a live', 'Começar ou encerrar a gravação', 'Silenciar Mic/Aux']) {
+      await page.tap('.grid .add');
+      await page.tap(`.offer:has-text("${label}")`);
+      await page.tap('text=Criar tecla');
+      await page.waitForSelector('.sheet', { state: 'detached' });
+    }
+    await page.tap('text=Concluir');
+
+    await page.tap(key('Microfone'));
+    await page.waitForSelector(key('Microfone', '[data-open="false"]'));
+    assert.equal((await obs.request('GetInputMute', { inputName: 'Mic/Aux' })).inputMuted, true);
+    await obs.request('SetInputMute', { inputName: 'Mic/Aux', inputMuted: false });
+    await page.waitForSelector(key('Microfone', '[data-open="true"]'));
+    console.log('ok  a tecla do microfone silencia no OBS e acompanha o que muda lá');
+
+    await page.tap(key('Gravar'));
+    await page.waitForSelector(key('Gravar', '[aria-pressed="true"]'));
+    assert.equal((await obs.request('GetRecordStatus')).outputActive, true);
+    await tapTwice('Live');
+    await page.waitForSelector(key('Live', '[aria-pressed="true"]'));
+    assert.equal((await obs.request('GetStreamStatus')).outputActive, true);
+    await until(async () => /^0:0[1-9]$/.test(await page.textContent('.sign[data-kind="live"]')), 'o tempo da live andar na barra');
+    console.log('ok  a live e a gravação começam no OBS, com o tempo no celular');
+
+    await tapTwice('Gravar');
+    await tapTwice('Live');
+    for (const name of ['Gravar', 'Live']) await page.waitForSelector(key(name, '[aria-pressed="false"]:not([data-busy])'), { timeout: 60000 });
+    assert.deepEqual(
+      [(await obs.request('GetStreamStatus')).outputActive, (await obs.request('GetRecordStatus')).outputActive], [false, false]);
+    console.log('ok  as duas encerram só com o segundo toque');
+  } finally {
+    site.kill();
+    obs.close();
+  }
 }
 
 /** Organiza o painel como uma pessoa faria, com o dedo. O resultado é conferido no arquivo, no PC. */

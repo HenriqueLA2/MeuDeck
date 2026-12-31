@@ -1,0 +1,50 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Vídeo</title>
+<h1></h1>
+<script>
+  // Oferece ao Windows só o que o YouTube oferece: tocar, pausar e a posição, sem "próxima" nem "anterior". No fim de um
+  // vídeo, passa para o seguinte, como o YouTube em uma lista. O "vídeo" é um som gerado na hora.
+  const audio = new Audio();
+  let number = 0;
+
+  function createSound(seconds) {
+    const rate = 8000;
+    const samples = rate * seconds;
+    const view = new DataView(new ArrayBuffer(44 + samples));
+    const write = (offset, text) => [...text].forEach((letter, i) => view.setUint8(offset + i, letter.charCodeAt(0)));
+    write(0, 'RIFF'); view.setUint32(4, 36 + samples, true); write(8, 'WAVEfmt ');
+    [[16, 16], [24, rate], [28, rate], [40, samples]].forEach(([offset, value]) => view.setUint32(offset, value, true));
+    [[20, 1], [22, 1], [32, 1], [34, 8]].forEach(([offset, value]) => view.setUint16(offset, value, true));
+    write(36, 'data');
+    for (let i = 0; i < samples; i++) view.setUint8(44 + i, 128 + 40 * Math.sin(i / 6));
+    return URL.createObjectURL(new Blob([view.buffer], { type: 'audio/wav' }));
+  }
+
+  function show(artist) {
+    document.querySelector('h1').textContent = `Vídeo ${number}: ${artist}`;
+    navigator.mediaSession.metadata = new MediaMetadata({ title: `Vídeo ${number}`, artist });
+  }
+
+  function playNext() {
+    number++;
+    audio.src = createSound(90);
+    show('Canal de teste');
+    audio.play();
+  }
+
+  const on = (action, run) => navigator.mediaSession.setActionHandler(action, run);
+  on('play', () => audio.play());
+  on('pause', () => audio.pause());
+  on('seekto', ({ seekTime }) => {
+    audio.currentTime = seekTime;
+    if (seekTime < 1) show('voltou ao começo');
+  });
+  on('nexttrack', null);
+  on('previoustrack', null);
+  audio.ontimeupdate = () => {
+    if (audio.duration) navigator.mediaSession.setPositionState({ duration: audio.duration, position: Math.min(audio.currentTime, audio.duration) });
+  };
+  audio.onended = () => setTimeout(playNext, 500);
+  playNext();
+</script>

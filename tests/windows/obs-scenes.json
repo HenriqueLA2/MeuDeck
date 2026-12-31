@@ -5,6 +5,8 @@
   "current_transition": "Cut",
   "transition_duration": 50,
   "scene_order": [{ "name": "Início" }, { "name": "Jogo" }, { "name": "Câmera" }, { "name": "Intervalo" }],
+  "DesktopAudioDevice1": { "id": "wasapi_output_capture", "name": "Áudio do desktop", "versioned_id": "wasapi_output_capture", "settings": { "device_id": "default" }, "mixers": 255, "volume": 1.0, "muted": false },
+  "AuxAudioDevice1": { "id": "wasapi_input_capture", "name": "Mic/Aux", "versioned_id": "wasapi_input_capture", "settings": { "device_id": "default" }, "mixers": 255, "volume": 1.0, "muted": false },
   "sources": [
     { "id": "scene", "name": "Início", "versioned_id": "scene", "settings": { "id_counter": 0, "items": [] } },
     { "id": "scene", "name": "Jogo", "versioned_id": "scene", "settings": { "id_counter": 0, "items": [] } },

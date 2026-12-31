@@ -7,7 +7,7 @@ namespace MeuDeck.Tests;
 
 public sealed class CopyTests : IAsyncDisposable
 {
-    private static readonly AppChoice Chat = new("Bate-papo", @"C:\Programas\chat.exe", FakeSpotify.Cover(1));
+    private static readonly AppChoice Chat = new("Bate-papo", @"C:\Programas\chat.exe", FakeMedia.Cover(1));
 
     private readonly TestRuntime _test = new();
 
@@ -61,7 +61,7 @@ public sealed class CopyTests : IAsyncDisposable
         AssertSamePanel(wanted, _test.Runtime.Config.Current);
         AssertSamePanel(wanted, announced!);
         Assert.Equal(app, Assert.Single(_test.Runtime.Apps.All));
-        Assert.Equal(FakeSpotify.Cover(1).Path, _test.Runtime.Live.Buttons[key.Id].IconImage);
+        Assert.Equal(FakeMedia.Cover(1).Path, _test.Runtime.Live.Buttons[key.Id].IconImage);
         // O painel que foi trocado também ficou guardado: dá para desistir da restauração.
         AssertSamePanel(mess, Copies.ReadKept()[0].Copy.Panel);
     }
@@ -78,7 +78,7 @@ public sealed class CopyTests : IAsyncDisposable
         _test.Runtime.Restore(Assert.Single(Copies.ReadKept()).Copy);
         var state = _test.Runtime.Live.Buttons[key.Id];
         Assert.True(state.Available);
-        Assert.Equal(FakeSpotify.Cover(1).Path, state.IconImage);
+        Assert.Equal(FakeMedia.Cover(1).Path, state.IconImage);
     }
 
     [Fact]
@@ -193,6 +193,19 @@ public sealed class CopyTests : IAsyncDisposable
         File.WriteAllText(Path.Combine(_test.Folder, "copies"), "um arquivo no lugar da pasta");
         Assert.True(Edit(new RenamePage("main", "Novo nome")).Ok);
         Assert.Empty(Copies.ReadKept());
+    }
+
+    /// <summary>A janela promete que o painel de agora também fica guardado. Sem isso, não há troca.</summary>
+    [Fact]
+    public void Sem_lugar_para_guardar_o_painel_de_agora_restaurar_nao_muda_nada()
+    {
+        var copy = Copies.TakeCopy();
+        _test.Runtime.Apps.Choose([Chat]);
+        var before = _test.Runtime.Config.Current;
+        File.WriteAllText(Path.Combine(_test.Folder, "copies"), "um arquivo no lugar da pasta");
+        Assert.ThrowsAny<IOException>(() => _test.Runtime.Restore(copy));
+        Assert.Same(before, _test.Runtime.Config.Current);
+        Assert.Single(_test.Runtime.Apps.All);
     }
 
     [Fact]

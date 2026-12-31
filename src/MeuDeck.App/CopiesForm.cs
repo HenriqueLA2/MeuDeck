@@ -61,7 +61,7 @@ internal sealed class CopiesForm : Form
         };
         layout.Controls.AddRange(
         [
-            CreateText("O MeuDeck guarda sozinho o painel de antes de cada leva de mudanças. Escolha uma cópia para voltar a ela."),
+            CreateText("Antes de uma mudança, o MeuDeck guarda sozinho como o painel estava. Escolha uma cópia para voltar a ela."),
             _list, _result, buttons,
         ]);
         Controls.Add(layout);
@@ -150,7 +150,7 @@ internal sealed class CopiesForm : Form
         }
         List<string> text = [$"{Summarize(copy)}, de {FormatDate(copy.SavedAt).ToLowerInvariant()}. O painel de agora também fica guardado nesta lista."];
         if (adapted.Missing.Count > 0)
-            text.Add($"Não encontrei neste PC: {string.Join(", ", adapted.Missing)}. As teclas deles ficam apagadas; no celular, dá para trocar a ação delas ou excluí-las.");
+            text.Add($"Não encontrei neste PC: {string.Join(", ", adapted.Missing)}. As teclas correspondentes ficam apagadas; no celular, dá para trocar a ação delas ou excluí-las.");
         if (adapted.Strangers.Count > 0)
         {
             text.Add("Estes programas não estão no Menu Iniciar. Só continue se foi você quem salvou este arquivo:"
@@ -168,7 +168,7 @@ internal sealed class CopiesForm : Form
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Explain("Não deu para guardar o painel restaurado. Veja se o disco do PC está cheio.");
+            Explain("Não deu para restaurar. Veja se o disco do PC está cheio.");
             return;
         }
         await ReadAsync("Pronto. O celular já mostra o painel restaurado.");
