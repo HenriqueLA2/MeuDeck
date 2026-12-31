@@ -370,14 +370,11 @@ internal sealed class ConnectForm : Form
         phones.Margin = new Padding(0, 0, 24, 0);
         _lastPress.Margin = new Padding(0, 10, 0, 0);
         _lastPress.Visible = false; // até o primeiro toque, seria uma linha em branco
-        // Na mesma linha, para poupar altura.
-        var apps = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 8, 0, 0), WrapContents = false };
-        _apps.Margin = new Padding(0, 0, 14, 0);
-        apps.Controls.AddRange([_apps, _chooseApps]);
         phones.Controls.AddRange(
         [
-            CreateHeading("Celulares autorizados"), _phones, _lastPress, CreateHeading("Aplicativos"), apps,
-            CreateText("Para organizar as teclas, segure uma no celular."), _copies,
+            CreateHeading("Celulares autorizados"), _phones, _lastPress,
+            CreateHeading("Aplicativos"), CreateRow(_apps, _chooseApps),
+            CreateHeading("Teclas"), CreateRow(CreateText("Para organizar, segure uma no celular."), _copies),
         ]);
         var others = CreateColumn();
         _obs.Margin = new Padding(0, 8, 0, 4);
@@ -418,6 +415,15 @@ internal sealed class ConnectForm : Form
 
     private static FlowLayoutPanel CreateColumn() =>
         new() { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = Padding.Empty };
+
+    /// <summary>Um texto e o link dele na mesma linha, para poupar altura.</summary>
+    private static FlowLayoutPanel CreateRow(Label text, LinkLabel link)
+    {
+        var row = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 8, 0, 0), WrapContents = false };
+        text.Margin = new Padding(0, 0, 14, 0);
+        row.Controls.AddRange([text, link]);
+        return row;
+    }
 
     private static TableLayoutPanel CreateList() => new() { AutoSize = true, ColumnCount = 3, Margin = new Padding(0, 4, 0, 0) };
 
