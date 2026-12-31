@@ -38,6 +38,8 @@ Wi-Fi, with OBS scenes, Spotify and app launching. The interface is in Brazilian
 O painel abre já conectado, porque o QR code leva o PIN. Quem digita o endereço à mão precisa digitar o PIN
 também.
 
+![A janela do MeuDeck no PC, com o QR code, os celulares autorizados e a situação do OBS](docs/janela.webp)
+
 O aviso do Chrome aparece porque o certificado é criado pelo seu próprio PC, e volta mais ou menos uma vez por
 semana. Para tirá-lo de vez e instalar o painel como app, abra **Ajustes** no painel e siga **Remover o aviso do
 Chrome**.

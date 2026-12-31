@@ -94,24 +94,18 @@ function Confirm-Question($answer) {
         [Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
 
-# As janelas de salvar e de abrir são as do Windows: um campo com o nome do arquivo e o botão de número 1.
+# As janelas de salvar e de abrir são as do Windows, e só levam a sério um nome digitado no teclado.
 function Submit-File($path) {
     $id = [Windows.Automation.AutomationElement]::AutomationIdProperty
-    $type = [Windows.Automation.AutomationElement]::ControlTypeProperty
     $isField = [Windows.Automation.AndCondition]::new(
-        (New-Condition $type ([Windows.Automation.ControlType]::Edit)),
+        (New-Condition ([Windows.Automation.AutomationElement]::ControlTypeProperty) ([Windows.Automation.ControlType]::Edit)),
         [Windows.Automation.OrCondition]::new((New-Condition $id '1001'), (New-Condition $id '1148')))
-    $isButton = [Windows.Automation.AndCondition]::new((New-Condition $type ([Windows.Automation.ControlType]::Button)), (New-Condition $id '1'))
     Wait-Until {
         $field = (Find-Window 'MeuDeck').FindFirst('Descendants', $isField)
-        if (-not $field) { return $false }
-        # Enquanto termina de abrir, a janela troca o que foi escrito pelo nome que ela sugere.
-        $text = $field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
-        $text.SetValue($path)
-        Start-Sleep 1
-        $text.Current.Value -eq $path
-    } 'a janela do Windows aceitar o nome do arquivo'
-    (Find-Window 'MeuDeck').FindFirst('Descendants', $isButton).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        $field -and $field.Current.HasKeyboardFocus
+    } 'a janela do Windows para escolher o arquivo'
+    Start-Sleep 1
+    [Windows.Forms.SendKeys]::SendWait("^a$path{ENTER}")
 }
 
 function Get-Front { [Win32.User]::GetForegroundWindow() }

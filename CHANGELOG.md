@@ -14,6 +14,8 @@ Agora dá para voltar atrás dias depois, levar o painel para outro PC e saber q
 - O guia diz o que é preciso para usar, como conferir o arquivo baixado e o que fazer com antivírus, VPN e roteador.
 - O programa não precisa mais extrair nada para a pasta temporária ao abrir.
 
+Se você ainda usa a 1.0.0, esta versão traz também as [correções da 1.1.0](https://github.com/HenriqueLA2/MeuDeck/blob/main/CHANGELOG.md#110).
+
 **Para atualizar:** no ícone ao lado do relógio, clique em **Sair**, salve o `MeuDeck.exe` novo no lugar do antigo e abra. PIN, celulares e teclas continuam. **Para instalar** pela primeira vez, siga o [passo a passo](https://github.com/HenriqueLA2/MeuDeck#instalar).
 
 ## 1.1.0
