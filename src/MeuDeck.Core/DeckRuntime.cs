@@ -2,6 +2,7 @@ using MeuDeck.Core.Actions;
 using MeuDeck.Core.Apps;
 using MeuDeck.Core.Certificates;
 using MeuDeck.Core.Config;
+using MeuDeck.Core.Copies;
 using MeuDeck.Core.Editing;
 using MeuDeck.Core.Images;
 using MeuDeck.Core.Logging;
@@ -10,6 +11,7 @@ using MeuDeck.Core.Obs;
 using MeuDeck.Core.Security;
 using MeuDeck.Core.Server;
 using MeuDeck.Core.Spotify;
+using MeuDeck.Core.Updates;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -42,6 +44,12 @@ public sealed record DeckRuntimeOptions
 
     /// <summary>Endereços do PC e as redes em que eles estão; ver <see cref="LanDiscovery"/>.</summary>
     public required Func<IReadOnlyList<LanAddress>> DiscoverAddresses { get; init; }
+
+    /// <summary>Versão deste programa, para saber se saiu uma mais nova. Nula, ele não procura.</summary>
+    public Version? AppVersion { get; init; }
+
+    /// <summary>Por onde sair para a internet, o que só acontece para procurar uma versão nova.</summary>
+    public Func<HttpMessageHandler> CreateWebHandler { get; init; } = UpdateChecker.CreateHandler;
 
     public string MachineName { get; init; } = Environment.MachineName;
 
@@ -77,6 +85,12 @@ public sealed class DeckRuntime : IAsyncDisposable
             Config = new ConfigStore(ConfigPath(folder), _loggers.CreateLogger<ConfigStore>());
             _security = new SecurityStore(SecurityPath(folder), options.Protector, options.Time, _loggers.CreateLogger<SecurityStore>());
             Apps = new AllowedApps(folder, _loggers.CreateLogger<AllowedApps>());
+            if (options.AppVersion is { } version)
+            {
+                Updates = new UpdateChecker(
+                    Path.Combine(folder, "updates.json"), version, options.CreateWebHandler(), options.Time,
+                    _loggers.CreateLogger<UpdateChecker>());
+            }
         }
         catch (DataFileException)
         {
@@ -85,6 +99,7 @@ public sealed class DeckRuntime : IAsyncDisposable
             _log.Dispose();
             throw;
         }
+        Copies = new PanelCopies(Path.Combine(folder, "copies"), Config, Apps, options.Time, _loggers.CreateLogger<PanelCopies>());
         OpeningProblems =
         [
             .. new[] { Config.Loss, _security.Loss, Apps.Loss, _security.IsSaved ? null : DiskProblem }.OfType<string>(),
@@ -160,6 +175,12 @@ public sealed class DeckRuntime : IAsyncDisposable
 
     public ConfigStore Config { get; }
 
+    /// <summary>Procura versões novas; nulo se o programa não disse qual é a dele.</summary>
+    public UpdateChecker? Updates { get; }
+
+    /// <summary>Cópias de segurança do painel.</summary>
+    public PanelCopies Copies { get; }
+
     public DeviceRegistry Devices { get; }
 
     public PairingService Pairing { get; }
@@ -197,6 +218,14 @@ public sealed class DeckRuntime : IAsyncDisposable
 
     public ILogger CreateLogger<T>() => _loggers.CreateLogger<T>();
 
+    /// <summary>Volta ao painel de uma cópia e confere de novo as cenas do OBS, que podem ter mudado desde então.</summary>
+    /// <exception cref="IOException">O disco não aceitou.</exception>
+    public void Restore(PanelCopy copy)
+    {
+        Copies.Restore(copy);
+        Obs.Reconnect();
+    }
+
     /// <summary>Endereço que o celular deve abrir para um dos IPs do PC.</summary>
     public string UrlFor(LanAddress address) => $"https://{address.Address}:{Server.Port}";
 
@@ -209,6 +238,7 @@ public sealed class DeckRuntime : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        Updates?.Dispose();
         await Server.DisposeAsync();
         await Obs.DisposeAsync();
         await _openApps.DisposeAsync();

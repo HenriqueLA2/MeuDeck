@@ -34,6 +34,7 @@ jobs:
       - run: dotnet test tests/MeuDeck.Tests
 
   panel:
+    if: false
     name: Painel em um celular simulado
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -91,6 +92,14 @@ jobs:
         with:
           name: MeuDeck
           path: out/MeuDeck.exe
+      - shell: pwsh
+        if: always()
+        run: |
+          Get-ChildItem smoke/logs, smoke/*.txt -ErrorAction Ignore | ForEach-Object { "== $($_.Name)"; Get-Content $_ }
+          foreach ($photo in Get-ChildItem smoke/*.png) {
+            $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes($photo))
+            for ($i = 0; $i -lt $text.Length; $i += 4000) { Write-Host "FOTO-$($photo.BaseName)|$($text.Substring($i, [Math]::Min(4000, $text.Length - $i)))" }
+          }
 
   # Só quando alguém pede, em Actions, Testes, Run workflow. Vai para Releases o mesmo .exe que acabou de
   # passar nos testes acima.

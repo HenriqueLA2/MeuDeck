@@ -1,0 +1,158 @@
+using MeuDeck.Core.Apps;
+using MeuDeck.Core.Config;
+using MeuDeck.Core.Copies;
+using MeuDeck.Core.Editing;
+
+namespace MeuDeck.Tests;
+
+public sealed class CopyTests : IAsyncDisposable
+{
+    private static readonly AppChoice Chat = new("Bate-papo", @"C:\Programas\chat.exe", FakeSpotify.Cover(1));
+
+    private readonly TestRuntime _test = new();
+
+    public ValueTask DisposeAsync() => _test.DisposeAsync();
+
+    private PanelCopies Copies => _test.Runtime.Copies;
+
+    [Fact]
+    public void Guarda_o_painel_de_antes_das_mudancas_uma_vez_por_leva()
+    {
+        var before = _test.Runtime.Config.Current;
+        foreach (var button in before.Pages[0].Buttons) Edit(new DeleteButton(button.Id));
+        Assert.Empty(_test.Runtime.Config.Current.Pages[0].Buttons);
+        AssertSamePanel(before, Assert.Single(Copies.ReadKept()).Copy.Panel);
+
+        _test.Time.Advance(TimeSpan.FromMinutes(11));
+        Edit(new CreateButton("main", "Nova", "heart", "#ff0000", "test-connection"));
+        var second = _test.Runtime.Config.Current;
+        Edit(new RenamePage("main", "Outro nome"));
+        Assert.Equal(2, Copies.ReadKept().Count);
+        AssertSamePanel(second, Copies.ReadKept()[0].Copy.Panel);
+    }
+
+    [Fact]
+    public void So_acrescentar_nao_gera_copia()
+    {
+        Edit(new CreateButton("main", "Nova", "heart", "#ff0000", "test-connection"));
+        Edit(new CreatePage("Jogos"));
+        _test.Runtime.Apps.Choose([Chat]);
+        Assert.Empty(Copies.ReadKept());
+    }
+
+    [Fact]
+    public void Restaurar_devolve_teclas_paginas_aplicativos_e_icones()
+    {
+        _test.Runtime.Apps.Choose([Chat]);
+        var app = _test.Runtime.Apps.All[0];
+        var key = _test.Runtime.Config.Current.ButtonsOf(app.Id).Single();
+        Edit(new ChangeButton(key.Id, "Amigos", "app", "#e64980", null));
+        var wanted = _test.Runtime.Config.Current;
+        var file = Path.Combine(_test.Folder, "meu painel.meudeck");
+        Copies.TakeCopy().Write(file);
+
+        _test.Runtime.Apps.Choose([]);
+        Edit(new RenamePage("main", "Bagunça"));
+        var mess = _test.Runtime.Config.Current;
+        DeckConfig? announced = null;
+        _test.Runtime.Config.Changed += config => announced = config;
+        _test.Runtime.Restore(PanelCopy.Read(file));
+
+        AssertSamePanel(wanted, _test.Runtime.Config.Current);
+        AssertSamePanel(wanted, announced!);
+        Assert.Equal(app, Assert.Single(_test.Runtime.Apps.All));
+        Assert.Equal(FakeSpotify.Cover(1).Path, _test.Runtime.Live.Buttons[key.Id].IconImage);
+        // O painel que foi trocado também ficou guardado: dá para desistir da restauração.
+        AssertSamePanel(mess, Copies.ReadKept()[0].Copy.Panel);
+    }
+
+    [Fact]
+    public async Task Copia_nao_leva_pin_nem_celulares_e_sobrevive_ao_reinicio()
+    {
+        var (_, token) = _test.Runtime.Devices.Register("Celular secreto");
+        Edit(new DeletePage(Edit(new CreatePage("Jogos")).Id!));
+        var file = Assert.Single(Directory.GetFiles(Path.Combine(_test.Folder, "copies")));
+        var content = File.ReadAllText(file);
+        Assert.All(new[] { _test.Runtime.Pairing.Pin, token, "Celular secreto", "protectedPin" }, secret => Assert.DoesNotContain(secret, content));
+
+        await using var reopened = new TestRuntime(_test.Folder);
+        Assert.Contains(Assert.Single(reopened.Runtime.Copies.ReadKept()).Copy.Panel.Pages, page => page.Name == "Jogos");
+    }
+
+    [Theory]
+    [InlineData("isto não é json", "não é uma cópia")]
+    [InlineData("[]", "não é uma cópia")]
+    [InlineData("""{ "version": 1, "devices": [] }""", "não é uma cópia")]
+    [InlineData("""{ "version": 1, "savedAt": "2026-12-31T10:00:00Z", "panel": { "version": 4, "pages": [] }, "apps": [ { "id": "../../../x", "name": "A", "target": "a.exe" } ] }""", "não é uma cópia")]
+    [InlineData("""{ "version": 1, "savedAt": "2026-12-31T10:00:00Z", "panel": { "version": 4, "pages": [ { "id": "p", "name": "P", "buttons": [ { "id": "b", "name": "B", "icon": "i", "color": "#fff", "action": { "type": "comando", "command": "cmd" } } ] } ] }, "apps": [] }""", "não é uma cópia")]
+    [InlineData("""{ "version": 1, "savedAt": "2026-12-31T10:00:00Z", "panel": { "version": 99, "pages": [] }, "apps": [] }""", "versão mais nova")]
+    [InlineData("""{ "version": 99, "panel": {} }""", "versão mais nova")]
+    public void Arquivo_que_nao_serve_e_explicado(string content, string explanation)
+    {
+        var file = Path.Combine(_test.Folder, "arquivo.meudeck");
+        File.WriteAllText(file, content);
+        Assert.Contains(explanation, Assert.Throws<DataFileException>(() => PanelCopy.Read(file)).Message);
+    }
+
+    [Fact]
+    public void Ficam_as_copias_recentes_e_uma_de_cada_dia()
+    {
+        for (var day = 0; day < 30; day++)
+        {
+            for (var time = 0; time < 3; time++)
+            {
+                Edit(new RenamePage("main", $"Dia {day}, vez {time}"));
+                _test.Time.Advance(TimeSpan.FromMinutes(20));
+            }
+            _test.Time.Advance(TimeSpan.FromHours(23));
+        }
+        var kept = Copies.ReadKept();
+        Assert.InRange(kept.Count, 14, 22);
+        Assert.Equal(kept.OrderByDescending(copy => copy.Copy.SavedAt), kept);
+        Assert.Equal(14, kept.Select(copy => copy.Copy.SavedAt.Date).Distinct().Count());
+        // A mais nova é a de antes da última mudança.
+        Assert.Equal("Dia 29, vez 1", kept[0].Copy.Panel.Pages[0].Name);
+    }
+
+    [Fact]
+    public void Sem_lugar_para_a_copia_a_mudanca_acontece_mesmo_assim()
+    {
+        File.WriteAllText(Path.Combine(_test.Folder, "copies"), "um arquivo no lugar da pasta");
+        Assert.True(Edit(new RenamePage("main", "Novo nome")).Ok);
+        Assert.Empty(Copies.ReadKept());
+    }
+
+    [Fact]
+    public void Em_outro_pc_cada_aplicativo_e_procurado_pelo_lugar_e_pelo_nome()
+    {
+        CopiedApp App(string name, string target) => new(Guid.NewGuid().ToString("N"), name, target);
+        var copy = PanelCopy.Create(DateTimeOffset.UtcNow, DeckConfig.CreateDefault(),
+        [
+            App("Navegador", @"C:\Programas\navegador.exe"), App("Discord", @"C:\Users\Ana\Discord.exe"),
+            App("Meu script", @"C:\Coisas\script.exe"), App("Jogo", @"D:\Jogos\jogo.exe"), App("Já permitido", @"E:\x.exe"),
+        ]);
+        var adapted = CopyAdapter.Adapt(copy,
+            [new AppHere("Outro nome", @"c:\programas\NAVEGADOR.exe"), new AppHere("Discord", @"C:\Users\Bia\Discord.exe")],
+            [new AllowedApp("x", "Já permitido", @"E:\x.exe")], path => path.StartsWith(@"C:\Coisas"));
+
+        Assert.Equal(["Jogo"], adapted.Missing);
+        Assert.Equal(["Meu script"], adapted.Strangers.Select(app => app.Name));
+        Assert.Equal([@"C:\Programas\navegador.exe", @"C:\Users\Bia\Discord.exe", @"C:\Coisas\script.exe", @"E:\x.exe"], adapted.Copy.Apps.Select(app => app.Target));
+        // O identificador não muda: é por ele que as teclas encontram o aplicativo.
+        Assert.Equal(copy.Apps[1].Id, adapted.Copy.Apps[1].Id);
+    }
+
+    private EditResult Edit(DeckEdit edit)
+    {
+        var result = _test.Runtime.Editor.Apply(edit);
+        Assert.True(result.Ok, result.Message);
+        return result;
+    }
+
+    /// <summary>As listas do C# não se comparam pelo conteúdo.</summary>
+    private static void AssertSamePanel(DeckConfig expected, DeckConfig actual)
+    {
+        Assert.Equal(expected.Pages.Select(page => (page.Id, page.Name)), actual.Pages.Select(page => (page.Id, page.Name)));
+        Assert.Equal(expected.Pages.SelectMany(page => page.Buttons), actual.Pages.SelectMany(page => page.Buttons));
+    }
+}

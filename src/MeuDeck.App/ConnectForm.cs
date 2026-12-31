@@ -5,6 +5,7 @@ using MeuDeck.Core.Config;
 using MeuDeck.Core.Network;
 using MeuDeck.Core.Obs;
 using MeuDeck.Core.Security;
+using MeuDeck.Core.Updates;
 
 namespace MeuDeck.App;
 
@@ -40,7 +41,10 @@ internal sealed class ConnectForm : Form
     private readonly LinkLabel _configureObs = CreateLink("Configurar OBS");
     private readonly Label _networksTitle = CreateHeading("Redes permitidas");
     private readonly TableLayoutPanel _networks = CreateList();
-    private readonly CheckBox _startup = new() { AutoSize = true, Margin = new Padding(4, 0, 0, 0), Text = "Iniciar com o Windows" };
+    private readonly LinkLabel _copies = CreateLink("Cópias de segurança");
+    private readonly CheckBox _startup = new() { AutoSize = true, Margin = new Padding(4, 0, 16, 0), Text = "Iniciar com o Windows" };
+    private readonly CheckBox _checkUpdates = new() { AutoSize = true, Margin = Padding.Empty, Text = "Avisar quando sair versão nova" };
+    private readonly LinkLabel _update = CreateLink("");
 
     public ConnectForm(DeckController controller, DesktopApps desktop, Icon icon)
     {
@@ -66,8 +70,11 @@ internal sealed class ConnectForm : Form
         _chooseApps.LinkClicked += (_, _) => BeginInvoke(() => AppsForm.Open(_controller.Runtime, desktop, icon));
         _configureObs.LinkClicked += (_, _) => BeginInvoke(() => ObsForm.Open(_controller.Runtime.ObsConfiguration, icon));
         _addresses.SelectedIndexChanged += (_, _) => RefreshView();
+        _copies.LinkClicked += (_, _) => BeginInvoke(() => CopiesForm.Open(_controller.Runtime, desktop, icon));
+        _update.LinkClicked += (_, _) => WebPage.Open(Updates.Available?.Page ?? UpdateChecker.ReleasesPage);
         // E não no clique: um leitor de tela marca a caixa sem clicar nela.
         _startup.CheckedChanged += (_, _) => SetStartup(_startup.Checked);
+        _checkUpdates.CheckedChanged += (_, _) => Updates.IsEnabled = _checkUpdates.Checked;
         _fix.Click += async (_, _) => await FixAsync();
         _timer.Tick += (_, _) =>
         {
@@ -84,6 +91,8 @@ internal sealed class ConnectForm : Form
             if (Visible) _ = _controller.ApplyAsync(); // o firewall pode ter mudado enquanto a janela estava fechada
         };
     }
+
+    private UpdateChecker Updates => _controller.Runtime.Updates!;
 
     private string? CurrentUrl =>
         SelectedAddress is { } address ? _controller.Runtime.UrlFor(address) : null;
@@ -137,6 +146,8 @@ internal sealed class ConnectForm : Form
         ShowObs();
         ShowNetworks();
         _startup.Checked = WindowsStartup.IsEnabled; // também muda pelas Configurações do Windows
+        _checkUpdates.Checked = Updates.IsEnabled;
+        _update.Text = Updates.Available is { } version ? $"Baixar a versão {version.Name}" : "";
         MaximumSize = Screen.FromControl(this).WorkingArea.Size; // com a tela muito ampliada, o conteúdo rola
     }
 
@@ -366,7 +377,7 @@ internal sealed class ConnectForm : Form
         phones.Controls.AddRange(
         [
             CreateHeading("Celulares autorizados"), _phones, _lastPress, CreateHeading("Aplicativos"), apps,
-            CreateText("Para organizar as teclas, segure uma no celular."),
+            CreateText("Para organizar as teclas, segure uma no celular."), _copies,
         ]);
         var others = CreateColumn();
         _obs.Margin = new Padding(0, 8, 0, 4);
@@ -382,11 +393,16 @@ internal sealed class ConnectForm : Form
         version.Margin = Padding.Empty;
         var footer = new TableLayoutPanel
         {
-            Anchor = AnchorStyles.Left | AnchorStyles.Right, AutoSize = true, ColumnCount = 2, Margin = new Padding(0, 18, 0, 0),
+            Anchor = AnchorStyles.Left | AnchorStyles.Right, AutoSize = true, ColumnCount = 4, Margin = new Padding(0, 18, 0, 0),
         };
+        footer.ColumnStyles.Add(new ColumnStyle());
         footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); // empurra a versão para a direita
+        _update.Anchor = AnchorStyles.Right;
+        _update.Margin = new Padding(16, 0, 12, 0);
         footer.Controls.Add(_startup, 0, 0);
-        footer.Controls.Add(version, 1, 0);
+        footer.Controls.Add(_checkUpdates, 1, 0);
+        footer.Controls.Add(_update, 2, 0);
+        footer.Controls.Add(version, 3, 0);
 
         // Sem encaixar nas bordas: é o que deixa a janela rolar quando não cabe na tela.
         var layout = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, Location = new Point(Padding.Left, Padding.Top) };

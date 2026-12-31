@@ -62,6 +62,73 @@ describe('edição do painel no celular', { concurrency: false }, () => {
     await page.waitForSelector(editing(name));
   }
 
+  /** Quantas vezes a tecla agiu no PC depois de ser segurada por este tempo. */
+  async function hold(target, time) {
+    const before = pc.count('notification');
+    await finger.press(target);
+    await page.waitForTimeout(time);
+    await finger.release();
+    await page.waitForTimeout(300);
+    return pc.count('notification') - before;
+  }
+
+  it('faz a tecla agir uma vez em um toque demorado, com ou sem o clique do navegador', async () => {
+    await page.tap('.notice [aria-label="Agora não"]');
+    for (const time of [60, 420, 540]) assert.equal(await hold(TEST_KEY, time), 1, `${time} ms`);
+    // O Android não manda o clique depois de um toque demorado.
+    await page.evaluate(() => addEventListener('click', (event) => event.stopImmediatePropagation(), { capture: true }));
+    assert.equal(await hold(TEST_KEY, 420), 1, 'sem o clique');
+  });
+
+  it('com a trava, segurar uma tecla não abre a edição e ela age ao soltar', async () => {
+    await page.tap('.notice [aria-label="Agora não"]');
+    await page.tap('[aria-label="Ajustes"]');
+    await page.tap('.toggle:has-text("Segurar para editar") input');
+    await page.tap('.sheet [aria-label="Fechar"]');
+    assert.equal(await hold(TEST_KEY, 1200), 1);
+    await finger.press([200, 700]);
+    await page.waitForTimeout(800);
+    await finger.release();
+    assert.equal(await page.locator('.deck[data-editing]').count(), 0);
+
+    await page.reload();
+    await lights(page, 'on');
+    assert.equal(await hold(TEST_KEY, 1200), 1, 'o celular lembra da escolha');
+    await startEditing(); // pelos Ajustes, continua dando
+  });
+
+  it('oferece a trava a quem abriu a edição segurando e saiu sem mudar nada', async () => {
+    await page.tap('.notice [aria-label="Agora não"]');
+    assert.equal(await hold(TEST_KEY, 800), 0, 'a tecla não age quando a edição abre');
+    await page.tap('.button.done');
+    await page.waitForSelector('.toast[data-visible]:has-text("Segurar uma tecla abre a edição.")');
+    await page.tap('.toast button:text-is("Desligar")');
+    assert.equal(await hold(TEST_KEY, 800), 1);
+
+    await page.evaluate(() => localStorage.setItem('hold-to-edit', 'true'));
+    await finger.press(TEST_KEY);
+    await page.waitForSelector('.deck[data-dragging]');
+    await finger.moveTo(editing('Anterior'));
+    await finger.release();
+    await settled('Testar conexão, Anterior, Tocar, Próxima');
+    await page.waitForTimeout(4000); // o aviso anterior já saiu
+    await page.tap('.button.done');
+    await page.waitForTimeout(200);
+    assert.equal(await page.isVisible('.toast[data-visible]'), false, 'quem mudou algo queria a edição');
+  });
+
+  it('abre a edição ao segurar um lugar vazio, sem criar nada ao soltar', async () => {
+    await page.tap('.notice [aria-label="Agora não"]');
+    const { x, y, width } = await page.locator('span.slot').first().boundingBox();
+    await finger.press([x + width / 2, y + width / 2]);
+    await page.waitForSelector('.deck[data-editing]');
+    await finger.release();
+    await page.waitForTimeout(300);
+    assert.equal(await page.locator('.sheet').count(), 0, 'soltar o dedo não vale como um toque no "+"');
+    await createKey('Nova');
+    await settled('Anterior, Tocar, Próxima, Testar conexão, Nova');
+  });
+
   it('põe cada tecla nova no fim da página, uma depois da outra', async () => {
     await startEditing();
     for (const name of ['Primeira', 'Segunda', 'Terceira']) await createKey(name);

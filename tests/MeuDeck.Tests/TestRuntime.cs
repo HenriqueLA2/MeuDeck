@@ -28,6 +28,11 @@ internal sealed record TestSetup
     public DateTimeOffset Now { get; init; } = DateTimeOffset.UtcNow;
 
     public TimeSpan PortPatience { get; init; }
+
+    /// <summary>Versão que o programa diz ter. Sem ela, ele não procura atualizações.</summary>
+    public string? AppVersion { get; init; }
+
+    public HttpMessageHandler? Web { get; init; }
 }
 
 /// <summary>Um MeuDeck completo em pasta temporária, com servidor HTTPS de verdade.</summary>
@@ -58,6 +63,8 @@ internal sealed class TestRuntime : IAsyncDisposable
             OpenAppsInterval = TimeSpan.FromMilliseconds(50),
             DiscoverAddresses = () => Addresses,
             PortPatience = setup.PortPatience,
+            AppVersion = setup.AppVersion is null ? null : Version.Parse(setup.AppVersion),
+            CreateWebHandler = () => setup.Web!,
             Time = Time,
         });
         Runtime.Networks.Allow(Home);

@@ -3,6 +3,7 @@ using MeuDeck.App.Platform;
 using MeuDeck.Core;
 using MeuDeck.Core.Actions;
 using MeuDeck.Core.Obs;
+using MeuDeck.Core.Updates;
 using Microsoft.Extensions.Logging;
 
 namespace MeuDeck.App;
@@ -16,12 +17,15 @@ internal sealed class TrayApplication : ApplicationContext, IDesktopNotifier
     private readonly NotifyIcon _tray;
     private readonly ToolStripMenuItem _phonesInfo = new() { Enabled = false };
     private readonly ToolStripMenuItem _startup = new("Iniciar com o Windows");
+    private readonly ToolStripMenuItem _update = new() { Visible = false };
     private readonly DeckController _controller;
     private readonly DesktopApps _desktop;
     private readonly ConnectForm _form;
     private readonly string _explainedTrayMark;
     /// <summary>O que já foi avisado, para não repetir enquanto a situação não mudar.</summary>
     private string? _knownProblem;
+    /// <summary>O que fazer se clicarem no aviso que está na tela.</summary>
+    private Action? _onNoticeClick;
     private bool _isShutDown;
     private bool _disposed;
 
@@ -34,6 +38,7 @@ internal sealed class TrayApplication : ApplicationContext, IDesktopNotifier
         _controller = new DeckController(new DeckRuntime(new DeckRuntimeOptions
         {
             DataFolder = dataFolder,
+            AppVersion = Version.Parse(Application.ProductVersion.Split('+')[0]),
             Protector = new DpapiProtector(),
             DiscoverAddresses = WindowsNetworks.GetAddresses,
             Notifier = this,
@@ -57,7 +62,7 @@ internal sealed class TrayApplication : ApplicationContext, IDesktopNotifier
         {
             if (e.Button == MouseButtons.Left) ShowForm();
         };
-        _tray.BalloonTipClicked += (_, _) => ShowForm();
+        _tray.BalloonTipClicked += (_, _) => (_onNoticeClick ?? ShowForm)();
         _form.VisibleChanged += (_, _) => ExplainTray();
         _form.FormClosed += (_, e) =>
         {
@@ -73,6 +78,8 @@ internal sealed class TrayApplication : ApplicationContext, IDesktopNotifier
             "Celular autorizado", $"{device.Name} agora controla este PC. Se não foi você, remova-o na janela do MeuDeck.");
         _controller.Runtime.Pairing.LockedOut += _ => NotifyIfHidden(
             "PIN errado várias vezes", "Alguém na sua rede tentou conectar um celular. As tentativas ficam suspensas por um tempo.");
+        _controller.Runtime.Updates!.Found += version => Notify(
+            $"Saiu o MeuDeck {version.Name}", "Clique aqui para ver o que mudou e baixar.", () => WebPage.Open(version.Page));
         _controller.PhonesLost += lost => NotifyIfHidden(
             "O endereço do PC mudou",
             $"{(lost.Count == 1 ? $"O celular {lost[0].Name} precisa" : "Os celulares precisam")} ler o QR code de novo. Clique aqui para ver o código.");
@@ -84,8 +91,14 @@ internal sealed class TrayApplication : ApplicationContext, IDesktopNotifier
         if (_controller.Runtime.OpeningProblems is { Count: > 0 } problems) Notify("O MeuDeck abriu com um problema", string.Join(" ", problems));
     }
 
-    public void Notify(string title, string message) =>
-        OnUiThread(() => _tray.ShowBalloonTip(3000, title, message, ToolTipIcon.Info));
+    public void Notify(string title, string message) => Notify(title, message, onClick: null);
+
+    /// <param name="onClick">O que o clique faz. Sem isto, ele abre a janela.</param>
+    private void Notify(string title, string message, Action? onClick) => OnUiThread(() =>
+    {
+        _onNoticeClick = onClick;
+        _tray.ShowBalloonTip(3000, title, message, ToolTipIcon.Info);
+    });
 
     /// <summary>Com a janela aberta, a própria janela já mostra o que aconteceu.</summary>
     private void NotifyIfHidden(string title, string message) => OnUiThread(() =>
@@ -121,14 +134,17 @@ internal sealed class TrayApplication : ApplicationContext, IDesktopNotifier
         var open = new ToolStripMenuItem("Abrir o MeuDeck", null, (_, _) => ShowForm());
         open.Font = new Font(open.Font, FontStyle.Bold);
         _startup.Click += (_, _) => _form.SetStartup(!_startup.Checked);
+        _update.Click += (_, _) => WebPage.Open(_controller.Runtime.Updates!.Available?.Page ?? UpdateChecker.ReleasesPage);
         var menu = new ContextMenuStrip
         {
             Items =
             {
                 open,
                 _phonesInfo,
+                _update,
                 new ToolStripSeparator(),
                 new ToolStripMenuItem("Escolher aplicativos", null, (_, _) => AppsForm.Open(_controller.Runtime, _desktop, _icon)),
+                new ToolStripMenuItem("Cópias de segurança", null, (_, _) => CopiesForm.Open(_controller.Runtime, _desktop, _icon)),
                 new ToolStripMenuItem("Configurar OBS", null, (_, _) => ObsForm.Open(_controller.Runtime.ObsConfiguration, _icon)),
                 _startup,
                 new ToolStripSeparator(),
@@ -139,7 +155,13 @@ internal sealed class TrayApplication : ApplicationContext, IDesktopNotifier
                 new ToolStripMenuItem("Sair", null, (_, _) => ExitThread()),
             },
         };
-        menu.Opening += (_, _) => _startup.Checked = WindowsStartup.IsEnabled;
+        menu.Opening += (_, _) =>
+        {
+            _startup.Checked = WindowsStartup.IsEnabled;
+            var version = _controller.Runtime.Updates!.Available;
+            _update.Visible = version is not null;
+            _update.Text = $"Baixar o MeuDeck {version?.Name}";
+        };
         return menu;
     }
 

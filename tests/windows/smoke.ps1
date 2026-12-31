@@ -86,7 +86,8 @@ function Invoke-InWindow($name, $title = 'MeuDeck') {
 function Confirm-Question($answer) {
     $isAnswer = [Windows.Automation.AndCondition]::new(
         (New-Condition ([Windows.Automation.AutomationElement]::NameProperty) $answer),
-        (New-Condition ([Windows.Automation.AutomationElement]::ControlTypeProperty) ([Windows.Automation.ControlType]::Button)))
+        (New-Condition ([Windows.Automation.AutomationElement]::ControlTypeProperty) ([Windows.Automation.ControlType]::Button)),
+        (New-Condition ([Windows.Automation.AutomationElement]::IsEnabledProperty) $true)) # a janela por trás fica parada
     Wait-Until { (Find-Window 'MeuDeck').FindFirst('Descendants', $isAnswer) } "a pergunta com o botão `"$answer`" aparecer"
     Save-Screen "pergunta-$answer"
     (Find-Window 'MeuDeck').FindFirst('Descendants', $isAnswer).GetCurrentPattern(
@@ -301,6 +302,33 @@ try {
     $names = { param($json) @(($json | ConvertFrom-Json).pages.buttons | ForEach-Object { "$($_.id) $($_.name)" }) -join ', ' }
     Assert ((& $names (Get-Content "$data/config.json" -Raw)) -eq (& $names $before)) 'marcar de novo devolve a tecla ao mesmo lugar'
 
+    # ---------- cópias de segurança ----------
+    function Restart-App {
+        Get-Process MeuDeck | Stop-Process
+        Wait-Until { -not (Get-Process MeuDeck -ErrorAction Ignore) } 'o app fechar'
+        Start-Process $Exe
+        Wait-Until { Find-Window 'MeuDeck' } 'a janela aparecer'
+    }
+    Get-ChildItem "$data/copies" -ErrorAction Ignore | Remove-Item # as que as mudanças de antes já geraram
+    Restart-App # o app só guarda uma por leva de mudanças; reaberto, começa outra
+    $before = Get-Content "$data/config.json" -Raw
+    Set-Apps @('Notepad') -Removing
+    Assert (@(Get-ChildItem "$data/copies").Count -eq 1) 'o painel de antes de tirar um aplicativo fica guardado'
+    Restart-App # agora ninguém mais lembra das teclas retiradas, só a cópia
+    $copies = 'Cópias de segurança'
+    Invoke-InWindow $copies
+    Wait-Until { Find-InWindow 'Cópias guardadas' $copies } 'a janela de cópias abrir'
+    $item = New-Condition ([Windows.Automation.AutomationElement]::IsSelectionItemPatternAvailableProperty) $true
+    Wait-Until { (Find-InWindow 'Cópias guardadas' $copies).FindFirst('Descendants', $item) } 'a cópia aparecer na lista'
+    (Find-InWindow 'Cópias guardadas' $copies).FindFirst('Descendants', $item).GetCurrentPattern(
+        [Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    Save-Screen 'copias'
+    Invoke-InWindow 'Restaurar' $copies
+    Confirm-Question 'Restaurar'
+    Wait-Until { (& $names (Get-Content "$data/config.json" -Raw)) -eq (& $names $before) } 'o painel voltar a ser o da cópia'
+    Assert ((Get-Content "$data/apps.json" -Raw) -match 'Notepad') 'restaurar uma cópia devolve as teclas e o aplicativo'
+    Invoke-InWindow 'Fechar' $copies
+
     $commands = @(Get-Content "$Output/Spotify.txt") -join ' '
     Assert ($commands -eq 'Next Pause Play Previous') "o Spotify recebeu cada comando uma vez ($commands)"
     Assert (-not (Test-Path "$Output/Navegador.txt")) 'o outro player não recebeu nenhum comando'
@@ -321,6 +349,17 @@ try {
     Invoke-InWindow 'Liberar no firewall'
     Wait-Reach '0.0.0.0' 'o servidor abrir para a rede'
     Assert ((Get-Rules | Get-NetFirewallApplicationFilter).Program -eq $OtherVersion) 'a rede já permitida não é perguntada de novo, só o firewall'
+
+    # ---------- versão nova ----------
+    # A pergunta vai para o GitHub de verdade. Esta cópia diz ser a 0.0.1, então qualquer versão publicada é mais nova.
+    Wait-Until { (Get-Content "$data/updates.json" -Raw -ErrorAction Ignore) -match '"latest": "(\d+\.\d+\.\d+)"' } 'o app perguntar se há versão nova' 100
+    $latest = $Matches[1]
+    Assert (Find-InWindow "Baixar a versão $latest") "a janela oferece a versão $latest"
+    $box = (Find-InWindow 'Avisar quando sair versão nova').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
+    $box.Toggle()
+    Wait-Until { (Get-Content "$data/updates.json" -Raw) -match '"enabled": false' } 'a opção desligar'
+    Assert (-not (Find-InWindow "Baixar a versão $latest")) 'desligada a opção, o app não fala mais de versões'
+    $box.Toggle()
 
     # ---------- retirada da permissão ----------
     Invoke-InWindow "Remover $($connection.Name)"

@@ -29,6 +29,9 @@ public sealed class ConfigStore
     /// <summary>O que se perdeu ao abrir o arquivo, em uma frase para a pessoa, ou nulo.</summary>
     public string? Loss => _file.Loss;
 
+    /// <summary>O painel vai mudar, do primeiro para o segundo. Ainda dá para guardar o de antes.</summary>
+    public event Action<DeckConfig, DeckConfig>? Changing;
+
     public event Action<DeckConfig>? Changed;
 
     public void Save(DeckConfig config) => Update(_ => config);
@@ -44,6 +47,7 @@ public sealed class ConfigStore
         {
             updated = change(Current);
             if (ReferenceEquals(updated, Current)) return;
+            Changing?.Invoke(Current, updated);
             _file.Save(updated);
             Current = updated;
         }
