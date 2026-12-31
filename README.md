@@ -17,7 +17,7 @@ ou ver [o que mudou em cada versão](https://github.com/HenriqueLA2/MeuDeck/rele
 **Você precisa de:**
 
 - um PC com Windows 11 de 64 bits;
-- um celular com Android 8 ou mais novo e o Chrome atualizado. Em iPhone, não foi testado;
+- um celular com Android 10 ou mais novo e o Chrome atualizado. Em iPhone, não foi testado;
 - os dois no mesmo roteador. O PC pode estar no Wi-Fi ou no cabo;
 - uma confirmação de administrador no PC, só na primeira vez, para o firewall.
 
@@ -66,7 +66,8 @@ segurança**, na janela ou no menu do ícone, escolha a data e clique em **Resta
 guardado, então dá para desistir.
 
 Para levar o painel a outro PC, use **Salvar em um arquivo** e, no outro, **Abrir um arquivo**. Vão as páginas, as
-teclas e os aplicativos. PIN, celulares e redes ficam de fora: cada PC tem os seus.
+teclas e os aplicativos. PIN, celulares e redes ficam de fora: cada PC tem os seus. Antes de passar o arquivo a
+alguém, saiba que ele mostra em que pasta fica cada aplicativo, e algumas têm o nome da sua conta do Windows.
 
 ## Spotify
 
@@ -112,8 +113,9 @@ PIN, celulares, teclas e páginas continuam. O painel aberto no celular se atual
 ### Conferir o arquivo
 
 A página de cada [versão](https://github.com/HenriqueLA2/MeuDeck/releases) mostra, ao lado do `MeuDeck.exe`, um código
-que começa com `sha256:`. Ele só é igual ao do seu arquivo se nem um byte tiver mudado. Para ver o seu, abra o
-**Terminal** na pasta do arquivo e digite:
+que começa com `sha256:`. Ele só é igual ao do seu arquivo se nem um byte tiver mudado; maiúsculas e minúsculas não
+fazem diferença. Para ver o seu, clique com o botão direito em um espaço vazio da pasta do arquivo, escolha **Abrir no
+Terminal** e digite:
 
 ```
 Get-FileHash MeuDeck.exe
@@ -125,8 +127,8 @@ testes.
 ## Remover
 
 1. Na janela do MeuDeck, desmarque **Iniciar com o Windows**.
-2. No menu do ícone, ao lado do relógio, clique em **Abrir pasta de dados** e depois em **Sair**. Apague a pasta que
-   abriu, a `MeuDeck`, e o `MeuDeck.exe`.
+2. No menu do ícone, ao lado do relógio, clique em **Abrir pasta de dados** e depois em **Sair**. Volte uma pasta e
+   apague a `MeuDeck`. Apague também o `MeuDeck.exe`.
 3. Em **Segurança do Windows**, **Firewall e proteção de rede**, **Permitir um aplicativo pelo firewall**,
    remova **MeuDeck (painel no celular)**.
 4. No celular, desinstale o MeuDeck como qualquer app, se você o pôs na tela inicial. Se instalou o certificado,

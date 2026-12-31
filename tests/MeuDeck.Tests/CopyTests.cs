@@ -66,6 +66,21 @@ public sealed class CopyTests : IAsyncDisposable
         AssertSamePanel(mess, Copies.ReadKept()[0].Copy.Panel);
     }
 
+    /// <summary>Guardada depois de o aplicativo sair da lista, a cópia traria as teclas dele de volta, mas apagadas.</summary>
+    [Fact]
+    public void Copia_feita_ao_tirar_um_aplicativo_ainda_tem_o_aplicativo_retirado()
+    {
+        _test.Runtime.Apps.Choose([Chat]);
+        var key = _test.Runtime.Config.Current.ButtonsOf(_test.Runtime.Apps.All[0].Id).Single();
+        _test.Runtime.Apps.Choose([]);
+        Assert.Null(_test.Runtime.Config.Current.FindButton(key.Id));
+
+        _test.Runtime.Restore(Assert.Single(Copies.ReadKept()).Copy);
+        var state = _test.Runtime.Live.Buttons[key.Id];
+        Assert.True(state.Available);
+        Assert.Equal(FakeSpotify.Cover(1).Path, state.IconImage);
+    }
+
     [Fact]
     public async Task Copia_nao_leva_pin_nem_celulares_e_sobrevive_ao_reinicio()
     {

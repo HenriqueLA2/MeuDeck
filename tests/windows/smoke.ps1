@@ -94,6 +94,19 @@ function Confirm-Question($answer) {
         [Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
 
+# As janelas de salvar e de abrir são as do Windows: um campo com o nome do arquivo e o botão de número 1.
+function Submit-File($path) {
+    $id = [Windows.Automation.AutomationElement]::AutomationIdProperty
+    $type = [Windows.Automation.AutomationElement]::ControlTypeProperty
+    $isField = [Windows.Automation.AndCondition]::new(
+        (New-Condition $type ([Windows.Automation.ControlType]::Edit)),
+        [Windows.Automation.OrCondition]::new((New-Condition $id '1001'), (New-Condition $id '1148')))
+    $isButton = [Windows.Automation.AndCondition]::new((New-Condition $type ([Windows.Automation.ControlType]::Button)), (New-Condition $id '1'))
+    Wait-Until { (Find-Window 'MeuDeck').FindFirst('Descendants', $isField) } 'a janela do Windows para escolher o arquivo'
+    (Find-Window 'MeuDeck').FindFirst('Descendants', $isField).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($path)
+    (Find-Window 'MeuDeck').FindFirst('Descendants', $isButton).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+}
+
 function Get-Front { [Win32.User]::GetForegroundWindow() }
 
 # Um clique em outro programa. Enquanto alguém usa o PC, o Windows não deixa qualquer um mudar o foco.
@@ -224,6 +237,9 @@ try {
     node "$PSScriptRoot/../panel/smoke.cjs" $pin "https://${address}:8443" $obsPassword
     Assert ($LASTEXITCODE -eq 0) 'um navegador pareia, conecta e usa os botões pelo endereço da rede'
     Save-Screen 'pronto'
+    Start-Process $Exe -Wait # traz a janela para a frente
+    Start-Sleep 1
+    Save-Screen 'janela' # a foto do guia
     $page = (Get-Content "$data/config.json" -Raw | ConvertFrom-Json).pages[1]
     Assert ("$($page.name): $(@($page.buttons.name) -join ' ')" -eq 'Transmissão: Partida Início') 'o que foi feito no celular fica guardado no PC'
     (Get-Process obs64).CloseMainWindow() | Out-Null
@@ -327,6 +343,31 @@ try {
     Confirm-Question 'Restaurar'
     Wait-Until { (& $names (Get-Content "$data/config.json" -Raw)) -eq (& $names $before) } 'o painel voltar a ser o da cópia'
     Assert ((Get-Content "$data/apps.json" -Raw) -match 'Notepad') 'restaurar uma cópia devolve as teclas e o aplicativo'
+
+    $file = Join-Path $Output 'painel.meudeck'
+    Invoke-InWindow 'Salvar em um arquivo' $copies
+    Submit-File $file
+    Wait-Until { (Get-Content $file -Raw -ErrorAction Ignore) -match 'Notepad' } 'o arquivo ser salvo'
+    # O mesmo arquivo, como se viesse de outro PC: o Bloco de Notas ficava em outra pasta, e havia mais dois programas.
+    $copy = Get-Content $file -Raw | ConvertFrom-Json
+    ($copy.apps | Where-Object name -eq 'Notepad').target = 'C:\Outro PC\notepad.exe'
+    $copy.apps += 'Script|C:\Windows\System32\cmd.exe', 'Jogo|X:\jogo.exe' | ForEach-Object {
+        $name, $target = $_ -split '\|'
+        [pscustomobject] @{ id = [guid]::NewGuid().ToString('N'); name = $name; target = $target }
+    }
+    $copy | ConvertTo-Json -Depth 20 | Set-Content $file
+    Invoke-InWindow 'Abrir um arquivo' $copies
+    Submit-File $file
+    $all = [Windows.Automation.Condition]::TrueCondition
+    Wait-Until {
+        $text = @((Find-Window 'MeuDeck').FindAll('Descendants', $all) | ForEach-Object { $_.Current.Name }) -join ' '
+        $text -match 'System32\\cmd\.exe' -and $text -match 'Não encontrei neste PC: Jogo'
+    } 'a pergunta mostrar o programa desconhecido e o que falta'
+    Confirm-Question 'Restaurar'
+    Wait-Until { (Get-Content "$data/apps.json" -Raw) -match 'cmd\.exe' } 'o painel do arquivo entrar no lugar'
+    $apps = (Get-Content "$data/apps.json" -Raw | ConvertFrom-Json).apps
+    Assert (($apps | Where-Object name -eq 'Notepad').target -like 'shell:AppsFolder\*') 'um arquivo de outro PC encontra aqui o aplicativo, pelo nome'
+    Assert ($apps.name -notcontains 'Jogo') 'o que não existe neste PC fica fora da lista'
     Invoke-InWindow 'Fechar' $copies
 
     $commands = @(Get-Content "$Output/Spotify.txt") -join ' '
@@ -356,6 +397,10 @@ try {
     $latest = (Get-Content "$data/updates.json" -Raw | ConvertFrom-Json).latest
     Assert ([version] $latest -ge [version] '1.0.0') "o GitHub diz qual é a última versão ($latest)"
     Assert (Find-InWindow "Baixar a versão $latest") "a janela oferece a versão $latest"
+    Save-Screen 'versao-nova'
+    Invoke-InWindow "Baixar a versão $latest"
+    Wait-Until { Get-CimInstance Win32_Process | Where-Object CommandLine -match "MeuDeck/releases/tag/v$latest" } 'o navegador abrir a página da versão'
+    Assert $true 'o link abre a página dela no navegador'
     $box = (Find-InWindow 'Avisar quando sair versão nova').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
     $box.Toggle()
     Wait-Until { (Get-Content "$data/updates.json" -Raw) -match '"enabled": false' } 'a opção desligar'
