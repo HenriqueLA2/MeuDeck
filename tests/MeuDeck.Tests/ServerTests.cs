@@ -399,6 +399,22 @@ public sealed class ServerTests : IAsyncLifetime
         Assert.Equal(("Jogos", result.GetProperty("id").GetString()), (page.GetProperty("name").GetString(), page.GetProperty("id").GetString()));
     }
 
+    [Fact]
+    public async Task Tema_escolhido_em_um_celular_chega_ao_outro()
+    {
+        await PairAsync();
+        using var first = CreateSocket(_test.Origin);
+        using var second = CreateSocket(_test.Origin);
+        foreach (var socket in new[] { first, second })
+        {
+            await ConnectAsync(socket);
+            Assert.Equal("black", (await ReceiveAsync(socket, "layout")).GetProperty("theme").GetString());
+        }
+        await SendAsync(first, new { type = "edit", seq = 1, edit = new { kind = "setTheme", theme = "white" } });
+        Assert.True((await ReceiveAsync(first, "result")).GetProperty("ok").GetBoolean());
+        Assert.Equal("white", (await ReceiveAsync(second, "layout")).GetProperty("theme").GetString());
+    }
+
     /// <summary>O celular só devolve um código da lista. Qualquer descrição de ação que ele invente é ignorada.</summary>
     [Fact]
     public async Task Celular_nao_consegue_inventar_o_que_uma_tecla_faz()

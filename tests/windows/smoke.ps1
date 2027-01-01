@@ -254,8 +254,10 @@ try {
     Start-Process $Exe -Wait # traz a janela para a frente
     Start-Sleep 1
     Save-Screen 'janela' # a foto do guia
-    $page = (Read-Data 'panel.json' | ConvertFrom-Json).pages[1]
+    $panel = Read-Data 'panel.json' | ConvertFrom-Json
+    $page = $panel.pages[1]
     Assert ("$($page.name): $(@($page.buttons.name) -join ' ')" -eq 'Transmissão: Partida Início') 'o que foi feito no celular fica guardado no PC'
+    Assert ($panel.theme -eq 'bonfire') 'o tema também'
     (Get-Process obs64).CloseMainWindow() | Out-Null
     Wait-Until { (Read-Log) -match 'OBS fechado' } 'o app perceber que o OBS fechou'
     Assert ((Read-Data 'panel.json') -match 'Partida') 'o app percebe quando o OBS fecha, e as teclas das cenas ficam'

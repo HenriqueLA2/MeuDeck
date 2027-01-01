@@ -16,6 +16,7 @@ namespace MeuDeck.Core.Editing;
 [JsonDerivedType(typeof(MovePage), "movePage")]
 [JsonDerivedType(typeof(DeletePage), "deletePage")]
 [JsonDerivedType(typeof(Restore), "restore")]
+[JsonDerivedType(typeof(SetTheme), "setTheme")]
 public abstract record DeckEdit;
 
 /// <summary>Cria uma tecla no fim da página.</summary>
@@ -41,3 +42,6 @@ public sealed record DeletePage(string Id) : DeckEdit;
 
 /// <summary>Traz de volta uma tecla ou página excluída há pouco.</summary>
 public sealed record Restore(string Id) : DeckEdit;
+
+/// <summary>Muda a aparência do painel em todos os celulares.</summary>
+public sealed record SetTheme(string Theme) : DeckEdit;

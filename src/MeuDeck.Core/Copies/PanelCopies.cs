@@ -67,7 +67,8 @@ public sealed class PanelCopies
     {
         lock (_gate) Write(_config.Current);
         _apps.Restore(copy.Apps);
-        _config.Update(_ => copy.Panel);
+        // Uma cópia de antes dos temas não diz qual era: o de agora continua.
+        _config.Update(current => copy.Panel with { Theme = copy.Panel.Theme ?? current.Theme });
         _logger.LogInformation("Painel restaurado da cópia de {Data}.", copy.SavedAt);
     }
 

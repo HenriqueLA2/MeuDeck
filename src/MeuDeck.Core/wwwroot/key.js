@@ -4,6 +4,8 @@ import { icon } from './icons.js';
 
 const BUSY_AFTER = 250;
 const OLD_IMAGE_TIME = 1500;
+/** Como o branco e o amarelo. */
+const BRIGHT = .45;
 
 /** Uma tecla do painel: a aparência cadastrada e, por cima dela, o que o PC informa ao vivo. */
 export class Key {
@@ -33,6 +35,8 @@ export class Key {
     const color = live.color ?? this.button.color;
     this.element.style.setProperty('--color', color);
     this.element.style.setProperty('--ink', readableInk(color));
+    // Alguns temas escrevem em branco sobre quase todas as cores. Nestas, não daria para ler.
+    this.element.toggleAttribute('data-bright', luminanceOf(color) > BRIGHT);
     this.#showName();
     this.element.toggleAttribute('data-idle', live.available === false);
     this.element.toggleAttribute('data-busy', live.busy === true);
@@ -123,13 +127,15 @@ export class Key {
 }
 
 /** Texto branco ou escuro: o que se ler melhor sobre a cor escolhida para a tecla. */
-export function readableInk(color) {
+export const readableInk = (color) => (1.05 / (luminanceOf(color) + 0.05) >= 3.6 ? '#ffffff' : '#0d0f12');
+
+/** Quão clara é uma cor, de 0 a 1, para os olhos. */
+function luminanceOf(color) {
   const channels = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i.exec(color);
-  if (!channels) return '#ffffff';
+  if (!channels) return 0;
   const [r, g, b] = channels.slice(1).map((hex) => {
     const value = parseInt(hex, 16) / 255;
     return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
   });
-  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  return 1.05 / (luminance + 0.05) >= 3.6 ? '#ffffff' : '#0d0f12';
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }

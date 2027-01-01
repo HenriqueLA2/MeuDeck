@@ -66,6 +66,20 @@ public sealed class CopyTests : IAsyncDisposable
         AssertSamePanel(mess, Copies.ReadKept()[0].Copy.Panel);
     }
 
+    [Fact]
+    public void Copia_leva_o_tema_e_uma_de_antes_dos_temas_mantem_o_de_agora()
+    {
+        var withoutTheme = Copies.TakeCopy();
+        Edit(new SetTheme("sunset"));
+        var withTheme = Copies.TakeCopy();
+        Edit(new SetTheme("white"));
+
+        _test.Runtime.Restore(withoutTheme);
+        Assert.Equal("white", _test.Runtime.Config.Current.Theme);
+        _test.Runtime.Restore(withTheme);
+        Assert.Equal("sunset", _test.Runtime.Config.Current.Theme);
+    }
+
     /// <summary>Guardada depois de o aplicativo sair da lista, a cópia traria as teclas dele de volta, mas apagadas.</summary>
     [Fact]
     public void Copia_feita_ao_tirar_um_aplicativo_ainda_tem_o_aplicativo_retirado()

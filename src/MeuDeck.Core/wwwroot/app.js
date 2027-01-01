@@ -6,8 +6,10 @@ import { detectTrust, installation } from './install.js';
 import { KeyEditor } from './key-editor.js';
 import { PageEditor } from './page-editor.js';
 import { PinScreen } from './pin.js';
+import { letRest } from './rest.js';
 import { DeviceScreen } from './screen.js';
 import { Settings } from './settings.js';
+import { theme } from './theme.js';
 
 const screen = new DeviceScreen();
 const connection = new Connection();
@@ -60,6 +62,7 @@ function showDeck() {
   pinScreen?.destroy();
   pinScreen = null;
   document.body.replaceChildren(deck.element);
+  theme.show();
 }
 
 function showPin(session) {
@@ -77,6 +80,7 @@ function showPin(session) {
   });
   linkPin = null;
   document.body.replaceChildren(pinScreen.element);
+  theme.show({ isPlain: true });
 }
 
 /**
@@ -113,6 +117,7 @@ connection.addEventListener('state', () => {
   inviteToTrust();
 });
 connection.addEventListener('unpaired', ({ detail }) => showPin(detail));
+connection.addEventListener('theme', ({ detail }) => theme.set(detail));
 connection.addEventListener('layout', ({ detail }) => {
   storage.set('layout', detail);
   deck.setLayout(detail);
@@ -123,6 +128,7 @@ screen.addEventListener('change', () => deck.setFullscreen(screen.isFullscreen))
 // Enquanto a conexão não chega, mostra apagadas as últimas teclas conhecidas.
 deck.setLayout(storage.get('layout', []));
 deck.setConnection(connection);
+letRest(deck.element);
 showDeck();
 connection.start();
 detectTrust().then(inviteToTrust);

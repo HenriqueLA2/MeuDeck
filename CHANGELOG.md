@@ -2,21 +2,20 @@
 
 O que está escrito aqui para cada versão aparece na página dela em [Releases](https://github.com/HenriqueLA2/MeuDeck/releases). Cada parágrafo fica em uma linha só, porque lá as quebras de linha aparecem.
 
-## 1.3.1
+## 1.4.0
 
-Silenciar a captura de um jogo, de uma janela ou de um navegador agora funciona, ou diz o que falta. Esta versão também traz [tudo o que chegou na 1.3.0](https://github.com/HenriqueLA2/MeuDeck/blob/main/CHANGELOG.md#130): live, microfone, volume e os modos Spotify e YouTube.
+O painel ganhou temas.
 
-- **Só o que funciona na lista:** o OBS aceita silenciar essas fontes mesmo quando o som delas não passa por ali. A tecla era oferecida, parecia funcionar e não mudava nada. Agora o **+** só mostra o que tem som separado e diz qual opção marcar no OBS para ter as outras.
-- **Teclas que você já tinha criado:** ficam apagadas, dizem o que falta quando você toca e acendem sozinhas assim que a opção é marcada.
-- **Áudio do desktop:** ao silenciar um jogo, o celular avisa se o som dele continua saindo por ali.
-- **Webcam sem microfone:** o celular avisa que não há o que silenciar.
-- **Avisos longos** ficam mais tempo na tela.
+- **Seis para escolher:** Preto, Branco, Pôr do sol, Fogueira, Blocos e Futuro. Ficam nos **Ajustes** do painel, em **Tema**. O toque muda na hora, em todos os celulares.
+- **Cada um tem o próprio jeito** de mostrar o que está no ar, ligado ou desligado. A cor que você escolheu para cada tecla continua valendo.
+- **Cuidado com a tela:** depois de cinco minutos sem toque, o cenário escurece, e as teclas continuam acesas. Assim, uma imagem parada não marca telas OLED. Sem conexão com o PC, ele escurece também.
+- O Preto continua como era, e é o que gasta menos bateria.
 
-O guia mostra o [passo a passo no OBS](https://github.com/HenriqueLA2/MeuDeck#silenciar-só-um-jogo-uma-janela-ou-um-navegador).
+O tema fica guardado junto com o painel e vai nas **Cópias de segurança**. Se você voltar para a 1.3.1, as teclas continuam, e o painel aparece no Preto.
 
 **Para atualizar:** no ícone ao lado do relógio, clique em **Sair**, salve o `MeuDeck.exe` novo no lugar do antigo e abra. PIN, celulares e teclas continuam. **Para instalar** pela primeira vez, siga o [passo a passo](https://github.com/HenriqueLA2/MeuDeck#instalar).
 
-## 1.3.0
+## 1.3.1
 
 O celular agora cuida também da live, do microfone, do volume e do YouTube.
 
@@ -24,13 +23,19 @@ O celular agora cuida também da live, do microfone, do volume e do YouTube.
 - **Volume:** duas teclas mudam só o volume do Spotify ou do navegador, e mostram em quanto ele está.
 - **Spotify fechado:** a tecla de tocar abre o programa já com música.
 - **Live e gravação:** teclas para começar e encerrar no OBS, com o tempo no ar. Encerrar pede um segundo toque, e a live também para começar.
-- **Microfone:** uma tecla silencia no OBS e avisa quando ele está mudo.
+- **Microfone e outros sons do OBS:** uma tecla silencia e avisa quando está mudo. Serve também para o som de um jogo, de uma janela ou de um navegador, [depois de separá-lo no OBS](https://github.com/HenriqueLA2/MeuDeck#silenciar-só-um-jogo-uma-janela-ou-um-navegador): o painel diz o que marcar lá.
 - **No ar:** a barra de baixo do painel mostra que há uma live ou uma gravação em andamento, mesmo sem uma tecla para isso.
-- As teclas de volume e de modo aparecem sozinhas junto das do Spotify. As do OBS ficam no **+**, em **Controles do OBS**.
+- **Avisos longos** ficam mais tempo na tela.
+
+As teclas de volume e de modo aparecem sozinhas junto das do Spotify. As do OBS ficam no **+**, em **Controles do OBS**.
 
 O painel passa a ser guardado em outro arquivo. Se você voltar para uma versão anterior, encontra o painel como ele era antes desta.
 
 **Para atualizar:** no ícone ao lado do relógio, clique em **Sair**, salve o `MeuDeck.exe` novo no lugar do antigo e abra. PIN, celulares e teclas continuam. **Para instalar** pela primeira vez, siga o [passo a passo](https://github.com/HenriqueLA2/MeuDeck#instalar).
+
+## 1.3.0
+
+Versão de testes, que não foi publicada. As novidades dela estão na 1.3.1.
 
 ## 1.2.0
 
