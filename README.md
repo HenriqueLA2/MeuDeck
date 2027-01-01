@@ -7,10 +7,10 @@ aberto a um Stream Deck.
 **[Baixar o MeuDeck](https://github.com/HenriqueLA2/MeuDeck/releases/latest/download/MeuDeck.exe)** para Windows 11,
 ou ver [o que mudou em cada versão](https://github.com/HenriqueLA2/MeuDeck/releases).
 
-![O painel no celular: à esquerda, em uso; à direita, sendo organizado](docs/painel.webp)
+![O painel no celular: à esquerda, no meio de uma live; à direita, sendo organizado](docs/painel.webp)
 
-- **Spotify:** tocar, pausar, próxima e anterior, com a capa e o nome da música.
-- **OBS:** troca de cena, com destaque para a que está no ar.
+- **Spotify e YouTube:** tocar, pausar, avançar, voltar e volume, com a capa e o nome do que está tocando.
+- **OBS:** cenas, live, gravação e microfone, com sinal do que está no ar e há quanto tempo.
 - **Aplicativos:** abre ou, se já estiver aberto, traz a janela para a frente.
 - **Do seu jeito:** teclas e páginas são criadas, editadas e arrastadas no próprio celular.
 
@@ -22,7 +22,8 @@ ou ver [o que mudou em cada versão](https://github.com/HenriqueLA2/MeuDeck/rele
 - uma confirmação de administrador no PC, só na primeira vez, para o firewall.
 
 *In English: MeuDeck turns an Android phone into a Stream Deck-style button panel for Windows 11, over your home
-Wi-Fi, with OBS scenes, Spotify and app launching. The interface is in Brazilian Portuguese.*
+Wi-Fi, with OBS scenes, streaming, recording and mic mute, Spotify, YouTube and app launching. The interface is in
+Brazilian Portuguese.*
 
 ## Instalar
 
@@ -71,11 +72,23 @@ Para levar o painel a outro PC, use **Salvar em um arquivo** e, no outro, **Abri
 teclas e os aplicativos. PIN, celulares e redes ficam de fora: cada PC tem os seus. Antes de passar o arquivo a
 alguém, saiba que ele mostra em que pasta fica cada aplicativo, e algumas têm o nome da sua conta do Windows.
 
-## Spotify
+## Spotify e YouTube
 
-As teclas **Anterior**, **Tocar** e **Próxima** controlam só o aplicativo do Spotify, mesmo que um vídeo
-esteja tocando no navegador. A tecla do meio mostra a capa e o nome da música. Se preferir o seu próprio nome
-e a sua cor, troque a ação dela por **Tocar ou pausar, sem a capa**.
+As teclas **Anterior**, **Tocar**, **Próxima** e as de volume cuidam de um lugar por vez. A tecla **Modo** escolhe qual:
+
+- **Modo Spotify:** só o aplicativo do Spotify, mesmo que um vídeo esteja tocando no navegador. Se ele estiver fechado,
+  **Tocar** o abre já com música.
+- **Modo YouTube:** o que estiver tocando fora do Spotify, como um vídeo em qualquer navegador. As teclas ficam
+  vermelhas.
+
+O modo continua valendo depois de reiniciar o PC. A tecla de tocar mostra a capa e o nome do que está tocando. Se
+preferir o seu próprio nome e a sua cor, troque a ação dela por **Tocar ou pausar, sem a capa**.
+
+As de volume mudam só o do Spotify ou, no modo YouTube, o do navegador inteiro. O do PC fica como está.
+
+O YouTube não oferece ao Windows um jeito de trocar de vídeo. Por isso, **Próxima** pula para o fim, e o site segue para
+o seguinte: funciona em uma lista ou com a reprodução automática ligada. **Anterior** volta ao começo do vídeo. No
+YouTube Music, as duas trocam de música na hora.
 
 ## OBS
 
@@ -89,6 +102,18 @@ mais novo e ligar o servidor dele uma vez:
 A senha não precisa ser digitada: o MeuDeck lê a configuração do próprio OBS, sem alterar nada nela. Se
 o OBS estiver em modo portátil, que guarda a configuração em outra pasta, o MeuDeck não o encontra sozinho: no menu
 do ícone, ao lado do relógio, abra **Configurar OBS** e informe a porta e a senha.
+
+### Live, gravação e microfone
+
+No **+** do painel, em **Controles do OBS**, há teclas para começar e encerrar a live, gravar e silenciar o microfone ou
+qualquer outro som do OBS.
+
+- **Segundo toque:** a live pede para começar e para encerrar; a gravação, só para encerrar. Assim, ninguém entra ou sai
+  do ar sem querer.
+- **Tempo:** a tecla mostra há quanto tempo está no ar. A barra de baixo também, mesmo que você não tenha a tecla.
+- **Microfone:** com som, a tecla fica acesa. Mudo, ela apaga e avisa.
+
+A live vai para onde o OBS já estiver configurado. O MeuDeck não pede nem lê a sua chave de transmissão.
 
 ## Aplicativos
 
@@ -142,7 +167,11 @@ testes.
 | --- | --- |
 | O antivírus reclama do `MeuDeck.exe` | É comum com programas novos e sem assinatura paga. [Confira o arquivo](#conferir-o-arquivo) e, se o código for igual, marque-o como confiável no antivírus. |
 | O MeuDeck não abre com o Windows | Veja se ele não está desligado em **Configurações**, **Aplicativos**, **Inicialização**. Se você mudou o `.exe` de pasta, abra-o uma vez no lugar novo. |
-| As teclas do Spotify ficam apagadas | Abra o app do Spotify e toque uma música: antes disso o Windows não o enxerga. Se continuar, ative nas configurações dele a sobreposição das teclas de mídia. |
+| As teclas do Spotify ficam apagadas | Veja se a tecla **Modo** está no Spotify. Depois, toque em **Tocar**: sem uma primeira música, o Windows não o enxerga. Se continuar, ative nas configurações dele a sobreposição das teclas de mídia. |
+| As teclas ficam apagadas no modo YouTube | Comece um vídeo no navegador. Antes disso, o Windows não sabe que ele existe. |
+| **Próxima** não troca o vídeo do YouTube | Ligue a reprodução automática do YouTube ou use uma lista: a tecla só leva o vídeo até o fim. |
+| As teclas de volume ficam apagadas | O programa precisa ter feito algum som. Toque algo e espere alguns segundos. |
+| A live não começa | O celular diz o que houve, e o aviso do OBS fica na tela do PC. Confira nele o site e a chave de transmissão. |
 | As cenas do OBS não aparecem | Veja a parte **OBS Studio** na janela do MeuDeck: ela diz o que falta. |
 | Uma cena do OBS fica apagada | O OBS está fechado, ou a cena é de outra coleção de cenas. Se ela não existe mais em nenhuma, exclua a tecla pelo celular. |
 | Excluí uma tecla e quero de volta | Toque em **Desfazer** logo em seguida. Depois disso, volte a uma das **Cópias de segurança**, ou crie outra com a mesma ação. |
@@ -174,7 +203,7 @@ testes.
 - **Só aplicativos da sua lista.** A lista é feita no PC e fica em um arquivo separado dos botões. O celular
   não consegue mudá-la nem saber onde os programas estão.
 - **OBS só pelo PC.** Quem fala com o OBS é o MeuDeck, dentro do próprio PC. O celular não recebe a senha
-  dele.
+  dele nem a chave da live.
 - **Certificado restrito.** A autoridade criada pelo MeuDeck só vale para endereços de rede local.
   Mesmo que a chave vazasse, não serviria para imitar um site.
 
@@ -210,7 +239,7 @@ npm test
 | --- | --- |
 | `src/MeuDeck.Core` | Servidor HTTPS, segurança, configuração e o painel em `wwwroot`. Roda em qualquer sistema. |
 | `src/MeuDeck.App` | O que só existe no Windows: bandeja, janelas, firewall, início com o sistema, abertura de aplicativos e criptografia da conta. |
-| `tests` | Testes automáticos. O `windows/smoke.ps1` testa o `.exe` em um Windows de verdade, com um OBS de verdade e um player de mentira no lugar do Spotify. |
+| `tests` | Testes automáticos. O `windows/smoke.ps1` testa o `.exe` em um Windows de verdade, com o OBS e o Edge de verdade. No lugar do Spotify, do YouTube e do site de lives, há imitações. |
 
 Para publicar uma versão, mude o número em `Directory.Build.props`, descreva o que mudou em `CHANGELOG.md` e, no
 GitHub, abra **Actions**, **Testes**, **Run workflow** e marque a opção de publicar. Depois de passar em todos os

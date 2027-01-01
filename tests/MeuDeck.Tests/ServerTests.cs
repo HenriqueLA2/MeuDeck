@@ -309,14 +309,14 @@ public sealed class ServerTests : IAsyncLifetime
         using var request = new HttpRequestMessage(HttpMethod.Get, "/") { Headers = { IfNoneMatch = { page.Headers.ETag! } } };
         Assert.Equal(HttpStatusCode.NotModified, (await browser.SendAsync(request)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await browser.GetAsync("/../security.json")).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await browser.GetAsync("/config.json")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await browser.GetAsync("/panel.json")).StatusCode);
     }
 
     [Fact]
     public async Task Celular_recebe_a_musica_ao_conectar_e_a_cada_mudanca()
     {
         await PairAsync();
-        _test.Spotify.Play("Primeira", "Alguém", FakeSpotify.Cover(1));
+        _test.Media.Play("Primeira", "Alguém", FakeMedia.Cover(1));
         using var socket = CreateSocket(_test.Origin);
         await ConnectAsync(socket);
 
@@ -325,11 +325,11 @@ public sealed class ServerTests : IAsyncLifetime
         var key = live.GetProperty("buttons").GetProperty("spotify-play-pause");
         Assert.Equal(("Primeira", "pause"), (key.GetProperty("name").GetString(), key.GetProperty("icon").GetString()));
 
-        _test.Spotify.Change(_test.Spotify.State with { IsPlaying = false });
+        _test.Media.Change(_test.Media.State with { IsPlaying = false });
         key = (await ReceiveAsync(socket, "live")).GetProperty("buttons").GetProperty("spotify-play-pause");
         Assert.Equal("play", key.GetProperty("icon").GetString());
 
-        _test.Spotify.Change(MeuDeck.Core.Spotify.SpotifyState.Closed);
+        _test.Media.Change(MeuDeck.Core.Media.MediaState.Closed);
         live = await ReceiveAsync(socket, "live");
         Assert.False(live.TryGetProperty("nowPlaying", out _));
         Assert.False(live.GetProperty("buttons").GetProperty("spotify-next").GetProperty("available").GetBoolean());
@@ -338,8 +338,8 @@ public sealed class ServerTests : IAsyncLifetime
     [Fact]
     public async Task Capa_exige_a_chave_e_sai_do_endereco_informado()
     {
-        _test.Spotify.Play("Música", cover: FakeSpotify.Cover(1));
-        var path = FakeSpotify.Cover(1).Path;
+        _test.Media.Play("Música", cover: FakeMedia.Cover(1));
+        var path = FakeMedia.Cover(1).Path;
         using var stranger = _test.CreateBrowser();
         Assert.Equal(HttpStatusCode.Unauthorized, (await stranger.GetAsync(path)).StatusCode);
 
@@ -347,16 +347,16 @@ public sealed class ServerTests : IAsyncLifetime
         using var phone = _test.CreateBrowser(_cookies);
         var cover = await phone.GetAsync(path);
         Assert.Equal("image/png", cover.Content.Headers.ContentType?.MediaType);
-        Assert.Equal(FakeSpotify.Cover(1).Content, await cover.Content.ReadAsByteArrayAsync());
+        Assert.Equal(FakeMedia.Cover(1).Content, await cover.Content.ReadAsByteArrayAsync());
 
-        _test.Spotify.Play("Outra", cover: FakeSpotify.Cover(2));
+        _test.Media.Play("Outra", cover: FakeMedia.Cover(2));
         Assert.Equal(HttpStatusCode.NotFound, (await phone.GetAsync(path)).StatusCode);
     }
 
     [Fact]
     public async Task Celular_ve_o_aplicativo_mas_nao_onde_ele_esta()
     {
-        _test.Runtime.Apps.Choose([new AppChoice("Navegador", @"C:\Programas\navegador.exe", FakeSpotify.Cover(3))]);
+        _test.Runtime.Apps.Choose([new AppChoice("Navegador", @"C:\Programas\navegador.exe", FakeMedia.Cover(3))]);
         await PairAsync();
         using var socket = CreateSocket(_test.Origin);
         await ConnectAsync(socket);
@@ -371,7 +371,7 @@ public sealed class ServerTests : IAsyncLifetime
         using var stranger = _test.CreateBrowser();
         Assert.Equal(HttpStatusCode.Unauthorized, (await stranger.GetAsync(icon)).StatusCode);
         using var phone = _test.CreateBrowser(_cookies);
-        Assert.Equal(FakeSpotify.Cover(3).Content, await phone.GetByteArrayAsync(icon));
+        Assert.Equal(FakeMedia.Cover(3).Content, await phone.GetByteArrayAsync(icon));
 
         // O pedido leva só o botão: o que vier a mais é ignorado.
         await SendAsync(socket, new { type = "press", seq = 1, button, app = "cmd.exe", target = "cmd.exe" });
@@ -410,7 +410,7 @@ public sealed class ServerTests : IAsyncLifetime
         await SendAsync(socket, new { type = "catalog", seq = 1 });
         var catalog = await ReceiveAsync(socket, "catalog");
         Assert.DoesNotContain("navegador.exe", catalog.GetRawText());
-        Assert.Equal("Spotify", catalog.GetProperty("buttons").GetProperty("spotify-next").GetProperty("group").GetString());
+        Assert.Equal("Música e vídeo", catalog.GetProperty("buttons").GetProperty("spotify-next").GetProperty("group").GetString());
         var key = catalog.GetProperty("groups").EnumerateArray().Single(group => group.GetProperty("name").GetString() == "Aplicativos")
             .GetProperty("actions")[0].GetProperty("key").GetString();
 

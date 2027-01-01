@@ -29,7 +29,7 @@ describe('edição do painel no celular', { concurrency: false }, () => {
   });
 
   /** O que está gravado no PC: o nome das teclas de cada página. */
-  const saved = () => JSON.parse(fs.readFileSync(path.join(pc.folder, 'config.json'), 'utf8')).pages;
+  const saved = () => JSON.parse(fs.readFileSync(path.join(pc.folder, 'panel.json'), 'utf8')).pages;
   const savedNames = () => saved().map((one) => one.buttons.map((button) => button.name).join(', '));
   const shownNames = () => page.$$eval('.grid', (grids) =>
     grids.map((grid) => [...grid.querySelectorAll('.cap .name')].map((name) => name.textContent).join(', ')));
@@ -213,7 +213,7 @@ describe('edição do painel no celular', { concurrency: false }, () => {
     await startEditing();
     assert.equal(await page.locator('.key[data-image]').count(), 0, 'na edição, a tecla mostra a aparência cadastrada');
     await page.tap(editing('Tocar'));
-    await page.waitForSelector('text=a tecla mostra a capa e o nome dela');
+    await page.waitForSelector('text=a tecla mostra a capa e o nome');
     await page.tap('text=O que ela faz');
     await page.tap('.offer:has-text("sem a capa")');
     await page.fill('.workbench input', 'Som');

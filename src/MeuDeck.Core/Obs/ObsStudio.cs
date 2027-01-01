@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net.NetworkInformation;
 using System.Net.WebSockets;
 using System.Text.Json;
+using MeuDeck.Core.Config;
 using Microsoft.Extensions.Logging;
 
 namespace MeuDeck.Core.Obs;
@@ -15,6 +16,18 @@ public sealed class ObsStudio(Func<ObsSettings> readSettings, TimeSpan retryDela
 {
     /// <summary>Com a senha recusada, quantas esperas até insistir com a mesma.</summary>
     private const int DelaysAfterRefusal = 10;
+
+    /// <summary>O que é preciso ler de novo no OBS.</summary>
+    [Flags]
+    private enum News
+    {
+        None = 0,
+        Scenes = 1,
+        Inputs = 2,
+        Stream = 4,
+        Recording = 8,
+        All = Scenes | Inputs | Stream | Recording,
+    }
 
     /// <summary>Terminar de abrir costuma ser questão de instantes: pergunta mais vezes.</summary>
     private readonly TimeSpan _readyDelay = retryDelay / 10;
@@ -61,18 +74,32 @@ public sealed class ObsStudio(Func<ObsSettings> readSettings, TimeSpan retryDela
     /// <exception cref="ObsRequestException">O OBS recusou a troca.</exception>
     /// <exception cref="WebSocketException">O OBS não está conectado.</exception>
     /// <exception cref="TimeoutException">O OBS não respondeu.</exception>
-    public async Task SwitchSceneAsync(ObsScene scene, CancellationToken cancellation)
-    {
-        var connection = _connection ?? throw new WebSocketException("O OBS não está conectado.");
-        object target = scene.Id is null ? new { sceneName = scene.Name } : new { sceneUuid = scene.Id };
-        await connection.RequestAsync("SetCurrentProgramScene", target, cancellation);
-    }
+    public Task SwitchSceneAsync(ObsScene scene, CancellationToken cancellation) =>
+        RequestAsync("SetCurrentProgramScene", scene.Id is null ? new { sceneName = scene.Name } : new { sceneUuid = scene.Id }, cancellation);
+
+    /// <summary>
+    /// Pede para começar ou encerrar a live ou a gravação. O OBS aceita na hora e só depois descobre se consegue: o
+    /// resultado aparece em <see cref="State"/>.
+    /// </summary>
+    /// <inheritdoc cref="SwitchSceneAsync" path="/exception"/>
+    public Task SetOutputAsync(ObsOutputKind output, bool isOn, CancellationToken cancellation) =>
+        RequestAsync($"{(isOn ? "Start" : "Stop")}{(output == ObsOutputKind.Stream ? "Stream" : "Record")}", null, cancellation);
+
+    /// <inheritdoc cref="SwitchSceneAsync" path="/exception"/>
+    public Task SetMutedAsync(ObsInput input, bool isMuted, CancellationToken cancellation) =>
+        RequestAsync("SetInputMute", new { inputName = input.Name, inputMuted = isMuted }, cancellation);
 
     public async ValueTask DisposeAsync()
     {
         await _stop.CancelAsync();
         await _running;
         _stop.Dispose();
+    }
+
+    private async Task RequestAsync(string type, object? data, CancellationToken cancellation)
+    {
+        var connection = _connection ?? throw new WebSocketException("O OBS não está conectado.");
+        await connection.RequestAsync(type, data, cancellation);
     }
 
     private async Task RunAsync()
@@ -155,7 +182,7 @@ public sealed class ObsStudio(Func<ObsSettings> readSettings, TimeSpan retryDela
         _connection = connection;
         try
         {
-            await LoadScenesAsync(connection, cancellation);
+            await LoadAsync(connection, News.All, cancellation);
             var quiet = Stopwatch.StartNew(); // desde a última novidade sobre as cenas
             var isSettled = false;
             var isUnstable = false; // trocando de coleção ou fechando
@@ -164,13 +191,15 @@ public sealed class ObsStudio(Func<ObsSettings> readSettings, TimeSpan retryDela
             {
                 if (!isSettled && !isUnstable && !await CompletesWithinAsync(arrival, _settleDelay - quiet.Elapsed, cancellation))
                 {
-                    await LoadScenesAsync(connection, cancellation);
+                    await LoadAsync(connection, News.Scenes, cancellation);
                     if (connection.Events.TryPeek(out _)) continue; // pode ser o começo de uma troca de coleção
                     isSettled = true;
                     ScenesSettled?.Invoke();
                     continue;
                 }
                 if (!await arrival) return;
+                // Uma troca de coleção gera dezenas de avisos seguidos: lê de novo uma vez só, depois do último.
+                var news = News.None;
                 while (connection.Events.TryRead(out var item))
                 {
                     isUnstable = item.Type switch
@@ -179,7 +208,11 @@ public sealed class ObsStudio(Func<ObsSettings> readSettings, TimeSpan retryDela
                         "CurrentSceneCollectionChanged" => false,
                         _ => isUnstable,
                     };
-                    if (!await HandleAsync(connection, item, cancellation)) continue;
+                    news |= Hear(item);
+                }
+                if (news != News.None) await LoadAsync(connection, news, cancellation);
+                if (news.HasFlag(News.Scenes))
+                {
                     isSettled = false;
                     quiet.Restart();
                 }
@@ -199,58 +232,132 @@ public sealed class ObsStudio(Func<ObsSettings> readSettings, TimeSpan retryDela
     }
 
     /// <summary>
-    /// Devolve verdadeiro se o aviso tem a ver com as cenas. Ele só diz que algo mudou; o que vale é o que o
-    /// OBS responde em seguida. O aviso da cena no ar, por exemplo, chega no fim da transição, que pode levar
-    /// segundos, e ao desfazer uma exclusão ele informa a cena errada.
+    /// Recebe um aviso e diz o que precisa ser lido de novo. Ele só conta que algo mudou; o que vale é o que o OBS
+    /// responde em seguida. O aviso da cena no ar, por exemplo, chega no fim da transição, que pode levar segundos, e
+    /// ao desfazer uma exclusão ele informa a cena errada.
     /// </summary>
-    private async Task<bool> HandleAsync(ObsConnection connection, ObsEvent item, CancellationToken cancellation)
+    private News Hear(ObsEvent item)
     {
         switch (item.Type)
         {
             case "SceneNameChanged":
                 if (Text(item.Data, "oldSceneName") is { } before && Text(item.Data, "sceneName") is { } after)
                     SceneRenamed?.Invoke(before, after);
-                break;
-            case "SceneTransitionStarted" or "CurrentProgramSceneChanged"
-                or "SceneListChanged" or "SceneCollectionListChanged" or "CurrentSceneCollectionChanged":
-                break;
+                return News.Scenes;
+            case "CurrentSceneCollectionChanged":
+                return News.Scenes | News.Inputs;
+            case "SceneTransitionStarted" or "CurrentProgramSceneChanged" or "SceneListChanged" or "SceneCollectionListChanged":
+                return News.Scenes;
+            case "InputCreated" or "InputRemoved" or "InputNameChanged" or "InputMuteStateChanged":
+                return News.Inputs;
+            case "StreamStateChanged":
+                if (PhaseIn(item) is not { } streaming) return News.Stream;
+                Publish(State with { Stream = new ObsOutput(streaming) });
+                return News.None;
+            case "RecordStateChanged":
+                if (PhaseIn(item) is not { } recording) return News.Recording;
+                Publish(State with { Recording = new ObsOutput(recording) });
+                return News.None;
             default:
-                return false;
+                return News.None;
         }
-        await LoadScenesAsync(connection, cancellation);
-        return true;
     }
 
+    /// <summary>As fases curtas, que só aparecem no aviso. Nas outras, falta perguntar há quanto tempo está em andamento.</summary>
+    private static ObsOutputPhase? PhaseIn(ObsEvent item) => Text(item.Data, "outputState") switch
+    {
+        "OBS_WEBSOCKET_OUTPUT_STARTING" => ObsOutputPhase.Starting,
+        "OBS_WEBSOCKET_OUTPUT_STOPPING" => ObsOutputPhase.Stopping,
+        "OBS_WEBSOCKET_OUTPUT_STOPPED" => ObsOutputPhase.Stopped,
+        _ => null,
+    };
+
     /// <summary>
-    /// Lê as cenas assim que o OBS deixar. Ele não avisa quando termina de abrir: desistir na primeira
-    /// recusa deixaria o painel sem cenas até a próxima mudança na lista.
+    /// Lê o que mudou assim que o OBS deixar. Ele não avisa quando termina de abrir: desistir na primeira recusa
+    /// deixaria o painel sem cenas até a próxima mudança na lista.
     /// </summary>
-    private async Task LoadScenesAsync(ObsConnection connection, CancellationToken cancellation)
+    private async Task LoadAsync(ObsConnection connection, News news, CancellationToken cancellation)
     {
         while (true)
         {
             try
             {
-                var collections = await connection.RequestAsync("GetSceneCollectionList", null, cancellation);
-                var answer = await connection.RequestAsync("GetSceneList", null, cancellation);
-                var scenes = answer.GetProperty("scenes").EnumerateArray()
-                    .Select(scene => new ObsScene(Text(scene, "sceneName")!, Text(scene, "sceneUuid")))
-                    .Reverse(); // o OBS devolve de baixo para cima
-
-                // As cenas são mesmo desta coleção, e não da seguinte?
-                var collection = Text(collections, "currentSceneCollectionName");
-                var again = await connection.RequestAsync("GetSceneCollectionList", null, cancellation);
-                if (Text(again, "currentSceneCollectionName") != collection) continue;
-
-                Publish(new ObsState(
-                    ObsStatus.Connected, [.. scenes], Text(answer, "currentProgramSceneName"), collection,
-                    collections.GetProperty("sceneCollections").GetArrayLength() == 1));
+                var state = news.HasFlag(News.Scenes) ? await ReadScenesAsync(connection, cancellation) : State;
+                if (news.HasFlag(News.Inputs)) state = state with { Inputs = await ReadInputsAsync(connection, cancellation) };
+                if (news.HasFlag(News.Stream)) state = state with { Stream = await ReadOutputAsync(connection, "GetStreamStatus", cancellation) };
+                if (news.HasFlag(News.Recording)) state = state with { Recording = await ReadOutputAsync(connection, "GetRecordStatus", cancellation) };
+                Publish(state);
                 return;
             }
             catch (ObsRequestException ex) when (ex.IsNotReady)
             {
                 await Task.Delay(_readyDelay, cancellation);
             }
+        }
+    }
+
+    private async Task<ObsState> ReadScenesAsync(ObsConnection connection, CancellationToken cancellation)
+    {
+        while (true)
+        {
+            var collections = await connection.RequestAsync("GetSceneCollectionList", null, cancellation);
+            var answer = await connection.RequestAsync("GetSceneList", null, cancellation);
+            var scenes = answer.GetProperty("scenes").EnumerateArray()
+                .Select(scene => new ObsScene(Text(scene, "sceneName")!, Text(scene, "sceneUuid")))
+                .Reverse(); // o OBS devolve de baixo para cima
+
+            // As cenas são mesmo desta coleção, e não da seguinte?
+            var collection = Text(collections, "currentSceneCollectionName");
+            var again = await connection.RequestAsync("GetSceneCollectionList", null, cancellation);
+            if (Text(again, "currentSceneCollectionName") != collection) continue;
+
+            return State with
+            {
+                Status = ObsStatus.Connected, Scenes = [.. scenes], ActiveScene = Text(answer, "currentProgramSceneName"), Collection = collection,
+                IsOnlyCollection = collections.GetProperty("sceneCollections").GetArrayLength() == 1,
+            };
+        }
+    }
+
+    private static async Task<IReadOnlyList<ObsInput>> ReadInputsAsync(ObsConnection connection, CancellationToken cancellation)
+    {
+        var special = await TryRequestAsync(connection, "GetSpecialInputs", null, cancellation);
+        string[] microphones = [.. new[] { "mic1", "mic2", "mic3", "mic4" }.Select(slot => Text(special, slot)).OfType<string>()];
+        var answer = await TryRequestAsync(connection, "GetInputList", null, cancellation);
+        if (answer.ValueKind != JsonValueKind.Object || !answer.TryGetProperty("inputs", out var all)) return [];
+
+        List<ObsInput> inputs = [];
+        foreach (var input in all.EnumerateArray())
+        {
+            if (Text(input, "inputName") is not { } name) continue;
+            var mute = await TryRequestAsync(connection, "GetInputMute", new { inputName = name }, cancellation);
+            if (Flag(mute, "inputMuted") is not { } isMuted) continue; // não tem som, como uma imagem, ou acabou de ser apagada
+            var isMicrophone = microphones.Contains(name) || Text(input, "inputKind")?.EndsWith("input_capture") == true;
+            inputs.Add(new ObsInput(name, Text(input, "inputUuid"), isMuted, isMicrophone));
+        }
+        return [.. inputs.OrderByDescending(input => input.IsMicrophone)];
+    }
+
+    private static async Task<ObsOutput> ReadOutputAsync(ObsConnection connection, string request, CancellationToken cancellation)
+    {
+        var answer = await TryRequestAsync(connection, request, null, cancellation);
+        if (Flag(answer, "outputActive") != true) return ObsOutput.Stopped;
+        var time = answer.TryGetProperty("outputDuration", out var duration) ? (long)duration.GetDouble() : 0;
+        return new ObsOutput(
+            ObsOutputPhase.Running, Flag(answer, "outputReconnecting") == true, Flag(answer, "outputPaused") == true, time, Environment.TickCount64);
+    }
+
+    /// <summary>Um pedido que o OBS pode recusar sem prejuízo: as cenas não dependem dele.</summary>
+    /// <returns>Um valor vazio se ele recusou.</returns>
+    private static async Task<JsonElement> TryRequestAsync(ObsConnection connection, string type, object? data, CancellationToken cancellation)
+    {
+        try
+        {
+            return await connection.RequestAsync(type, data, cancellation);
+        }
+        catch (ObsRequestException ex) when (!ex.IsNotReady)
+        {
+            return default;
         }
     }
 
@@ -273,4 +380,7 @@ public sealed class ObsStudio(Func<ObsSettings> readSettings, TimeSpan retryDela
 
     private static string? Text(JsonElement data, string name) =>
         data.ValueKind == JsonValueKind.Object && data.TryGetProperty(name, out var value) ? value.GetString() : null;
+
+    private static bool? Flag(JsonElement data, string name) =>
+        data.ValueKind == JsonValueKind.Object && data.TryGetProperty(name, out var value) ? value.GetBoolean() : null;
 }

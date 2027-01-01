@@ -2,6 +2,22 @@
 
 O que está escrito aqui para cada versão aparece na página dela em [Releases](https://github.com/HenriqueLA2/MeuDeck/releases). Cada parágrafo fica em uma linha só, porque lá as quebras de linha aparecem.
 
+## 1.3.0
+
+O celular agora cuida também da live, do microfone, do volume e do YouTube.
+
+- **Modos Spotify e YouTube:** a tecla **Modo** escolhe de quem cuidam as teclas de tocar, avançar e voltar. No modo YouTube, elas ficam vermelhas e controlam o vídeo do navegador.
+- **Volume:** duas teclas mudam só o volume do Spotify ou do navegador, e mostram em quanto ele está.
+- **Spotify fechado:** a tecla de tocar abre o programa já com música.
+- **Live e gravação:** teclas para começar e encerrar no OBS, com o tempo no ar. Encerrar pede um segundo toque, e a live também para começar.
+- **Microfone:** uma tecla silencia no OBS e avisa quando ele está mudo.
+- **No ar:** a barra de baixo do painel mostra que há uma live ou uma gravação em andamento, mesmo sem uma tecla para isso.
+- As teclas de volume e de modo aparecem sozinhas junto das do Spotify. As do OBS ficam no **+**, em **Controles do OBS**.
+
+O painel passa a ser guardado em outro arquivo. Se você voltar para uma versão anterior, encontra o painel como ele era antes desta.
+
+**Para atualizar:** no ícone ao lado do relógio, clique em **Sair**, salve o `MeuDeck.exe` novo no lugar do antigo e abra. PIN, celulares e teclas continuam. **Para instalar** pela primeira vez, siga o [passo a passo](https://github.com/HenriqueLA2/MeuDeck#instalar).
+
 ## 1.2.0
 
 Agora dá para voltar atrás dias depois, levar o painel para outro PC e saber quando sai uma versão nova.

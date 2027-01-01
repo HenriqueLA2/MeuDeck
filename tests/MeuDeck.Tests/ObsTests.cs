@@ -142,7 +142,7 @@ public sealed class ObsTests : IAsyncLifetime
     {
         await UntilAsync(() => Action("Jogo").Collection == "Principal");
         var folder = Directory.CreateDirectory(Path.Combine(_test.Folder, "ao-reabrir")).FullName;
-        File.Copy(Path.Combine(_test.Folder, "config.json"), Path.Combine(folder, "config.json"));
+        File.Copy(Path.Combine(_test.Folder, "panel.json"), Path.Combine(folder, "panel.json"));
         await _obs.SetScenesAsync("Início", "Câmera");
         await _obs.OpenCollectionAsync("Outra", "Bônus"); // com duas coleções, a cena que falta poderia ser da outra
         await _obs.OpenCollectionAsync("Principal");
@@ -261,7 +261,7 @@ public sealed class ObsTests : IAsyncLifetime
     [Fact]
     public async Task Sem_conseguir_gravar_as_cenas_que_ja_tem_botao_continuam_funcionando()
     {
-        var obstacle = Directory.CreateDirectory(Path.Combine(_test.Folder, "config.json.tmp"));
+        var obstacle = Directory.CreateDirectory(Path.Combine(_test.Folder, "panel.json.tmp"));
         await _obs.SetScenesAsync("Início", "Jogo", "Câmera", "Intervalo");
         await UntilAsync(() => Studio.State.Scenes.Count == 4);
         Assert.True((await PressAsync("Jogo")).Ok);
@@ -355,7 +355,7 @@ public sealed class ObsTests : IAsyncLifetime
     private ObsSceneAction Action(string name) => (ObsSceneAction)FindScene(_test, name)!.Action;
 
     private Task<ActionResult> PressAsync(string name) => _test.Runtime.Actions.PressAsync(
-        FindScene(_test, name)!.Id, new PairedDevice("id", "Celular", "", default, default), CancellationToken.None);
+        FindScene(_test, name)!.Id, new Press(new PairedDevice("id", "Celular", "", default, default)), CancellationToken.None);
 
     private void ReplaceButton(string name, Func<DeckButton, DeckButton> change) => _test.Runtime.Config.Update(config => config with
     {

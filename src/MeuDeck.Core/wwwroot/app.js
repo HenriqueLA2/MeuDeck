@@ -31,9 +31,9 @@ const keyEditor = new KeyEditor({
 });
 const pageEditor = new PageEditor({ ...edition, onDelete: (id) => deck.deletePage(id) });
 const deck = new Deck({
-  press: (button) => {
+  press: (button, isConfirmed) => {
     screen.handleTap();
-    return connection.press(button.id);
+    return connection.press(button.id, isConfirmed);
   },
   edit: edition.edit,
   open: {

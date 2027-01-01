@@ -42,8 +42,8 @@ internal sealed class TrayApplication : ApplicationContext, IDesktopNotifier
             Protector = new DpapiProtector(),
             DiscoverAddresses = WindowsNetworks.GetAddresses,
             Notifier = this,
-            CreateSpotifyPlayer = loggers => new SpotifyPlayer(loggers),
             CreateDesktopApps = loggers => desktop = new DesktopApps(loggers.CreateLogger<DesktopApps>()),
+            CreateMediaPlayer = loggers => new MediaPlayer(desktop, loggers),
             ReadObsSettings = () => ObsSettings.Read(
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "obs-studio")),
         }));

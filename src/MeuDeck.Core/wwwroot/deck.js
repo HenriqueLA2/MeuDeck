@@ -1,3 +1,4 @@
+import { Clock } from './clock.js';
 import { h, storage, vibrateError } from './dom.js';
 import { KeyDrag } from './drag.js';
 import { icon } from './icons.js';
@@ -8,6 +9,9 @@ const TOAST_TIME = 3500;
 const UNDO_TIME = 7000;
 const HELP_AFTER = 12000;
 const MAX_HOLD_TIPS = 3;
+/** Quanto a tecla espera pelo segundo toque. Um toque duplo sem querer é mais rápido que o mínimo. */
+const CONFIRM_TIME = 4000;
+const CONFIRM_AFTER = 350;
 
 const OFFLINE_TEXT = {
   'no-wifi': 'O celular está sem Wi-Fi.',
@@ -15,6 +19,27 @@ const OFFLINE_TEXT = {
   'pc-closed': 'O MeuDeck foi fechado no PC.',
   permission: 'O Chrome esqueceu a sua confirmação.',
 };
+
+/** A live ou a gravação em andamento, na barra: aparece mesmo sem uma tecla para ela, como a luz na porta de um estúdio. */
+class Sign {
+  #text = h('span', {});
+  #clock = new Clock(this.#text);
+
+  constructor(kind, shape, label) {
+    this.element = h('p', { class: 'sign', 'data-kind': kind, role: 'img', 'aria-label': label, hidden: true }, icon(shape), this.#text);
+  }
+
+  /** @param output { elapsed, isPaused, isReconnecting }, ou nada se não há uma em andamento. */
+  show(output) {
+    this.#clock.stop();
+    this.element.hidden = !output;
+    this.element.toggleAttribute('data-trouble', output?.isReconnecting === true);
+    if (!output) return;
+    if (output.isReconnecting) this.#text.textContent = 'caiu';
+    else if (output.isPaused) this.#text.textContent = 'pausada';
+    else this.#clock.start(output.elapsed);
+  }
+}
 
 /**
  * O painel: as páginas de teclas e a barra com a música atual ou o estado da conexão. Durante a edição,
@@ -32,6 +57,8 @@ export class Deck {
   /** A edição foi aberta segurando uma tecla, e nada mudou desde então. */
   #isUnintended = false;
   #backGesture = null;
+  /** A tecla que espera um segundo toque: { key, since, timer }. */
+  #armed = null;
   #options;
   #pages;
   #drag;
@@ -40,13 +67,15 @@ export class Deck {
   #toastTimer = null;
   #lamp = h('span', { class: 'lamp' });
   #status = h('p', { class: 'status', role: 'status' });
+  #liveSign = new Sign('live', 'signal', 'Ao vivo');
+  #recordingSign = new Sign('recording', 'record', 'Gravando');
   #help = h('button', { class: 'help', type: 'button', hidden: true });
   #toast = h('div', { class: 'toast', role: 'alert' });
   #notice = h('div', { class: 'notice', role: 'status', hidden: true });
   #fullscreen = h('button', { class: 'command', type: 'button' });
 
   /**
-   * @param press Aciona uma tecla no PC. Devolve { ok, message }.
+   * @param press Aciona uma tecla no PC: (tecla, é o segundo toque). Devolve { ok, message, confirm }.
    * @param edit Pede uma mudança no painel. Devolve { ok, message, id }.
    * @param open Telas da edição: key(tecla, página), newKey(página), page(página) e newPage().
    * @param onHelp A pessoa quer saber por que não conecta.
@@ -71,7 +100,7 @@ export class Deck {
       h('div', { class: 'area' }, this.#pages.strip, this.#notice, this.#toast),
       this.#pages.tabs,
       h('footer', { class: 'bar' },
-        this.#lamp, this.#status, this.#help, this.#fullscreen,
+        this.#lamp, this.#liveSign.element, this.#recordingSign.element, this.#status, this.#help, this.#fullscreen,
         h('button', { class: 'command', type: 'button', 'aria-label': 'Ajustes', onclick: onOpenSettings }, icon('settings'))),
       h('footer', { class: 'bar edit-bar' },
         h('p', {}, 'Toque para mudar. Segure para arrastar.'),
@@ -128,10 +157,12 @@ export class Deck {
     this.#applyLive();
   }
 
-  /** O que muda sozinho: a aparência das teclas, pelo identificador, e a música atual. */
-  setLive({ buttons, nowPlaying }) {
+  /** O que muda sozinho: a aparência das teclas, pelo identificador, o que está tocando e o que está no ar. */
+  setLive({ buttons, nowPlaying, stream, recording }) {
     this.#live = buttons;
     this.#nowPlaying = nowPlaying ?? null;
+    this.#liveSign.show(stream);
+    this.#recordingSign.show(recording);
     this.#applyLive();
     if (this.#pcName !== null) this.#showOnlineStatus();
   }
@@ -148,6 +179,9 @@ export class Deck {
     }
     this.#toast.removeAttribute('data-visible');
     this.showNotice(null);
+    this.#disarm();
+    this.#liveSign.show(null); // sem o PC, ninguém sabe se ainda está no ar
+    this.#recordingSign.show(null);
     this.#status.textContent = state === 'connecting'
       ? `Conectando a ${pcName || 'seu PC'}`
       : OFFLINE_TEXT[reason] ?? `Sem conexão com ${pcName || 'o PC'}.`;
@@ -266,6 +300,7 @@ export class Deck {
   }
 
   #setEditing(value) {
+    this.#disarm();
     this.#isEditing = value;
     this.element.toggleAttribute('data-editing', value);
     this.#pages.isEditing = value;
@@ -303,16 +338,30 @@ export class Deck {
 
   #tap(key) {
     if (!this.#isEditing) {
-      key.run(() => this.#press(key.button));
+      key.run(() => this.#press(key));
       return;
     }
     this.#isUnintended = false;
     this.#options.open.key(key.button, this.#pages.pageOf(key).id);
   }
 
-  async #press(button) {
-    const { ok, message } = await this.#options.press(button);
-    if (message) this.toast(message, { kind: ok ? 'info' : 'error' });
-    return ok;
+  async #press(key) {
+    const wait = this.#armed?.key === key ? performance.now() - this.#armed.since : null;
+    if (wait !== null && wait < CONFIRM_AFTER) return null;
+    this.#disarm();
+    const { ok, message, confirm } = await this.#options.press(key.button, wait !== null);
+    if (message) this.toast(message, { kind: ok || confirm ? 'info' : 'error' });
+    if (!confirm) return ok ? 'ok' : 'error';
+    this.#disarm(); // outra tecla pode ter pedido o mesmo enquanto o PC respondia
+    key.isArmed = true;
+    this.#armed = { key, since: performance.now(), timer: setTimeout(() => this.#disarm(), CONFIRM_TIME) };
+    return null;
+  }
+
+  #disarm() {
+    if (!this.#armed) return;
+    clearTimeout(this.#armed.timer);
+    this.#armed.key.isArmed = false;
+    this.#armed = null;
   }
 }

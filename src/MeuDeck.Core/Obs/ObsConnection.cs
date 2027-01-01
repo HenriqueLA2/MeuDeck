@@ -39,8 +39,11 @@ internal sealed class ObsConnection : IAsyncDisposable
 
     private const int RpcVersion = 1;
     private const int AuthenticationFailed = 4009;
-    /// <summary>Avisos gerais, como o de que o OBS está fechando, de configuração, de cenas e de transições.</summary>
-    private const int Subscriptions = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 4);
+    /// <summary>
+    /// Avisos gerais, como o de que o OBS está fechando, de configuração, de cenas, de entradas de som, de transições
+    /// e de live e gravação.
+    /// </summary>
+    private const int Subscriptions = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3) | (1 << 4) | (1 << 6);
     private const int MaxMessageBytes = 4 * 1024 * 1024;
     private static readonly TimeSpan HandshakeTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(4);

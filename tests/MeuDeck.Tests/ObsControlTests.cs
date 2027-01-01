@@ -1,0 +1,239 @@
+using MeuDeck.Core.Actions;
+using MeuDeck.Core.Config;
+using MeuDeck.Core.Editing;
+using MeuDeck.Core.Obs;
+using MeuDeck.Core.Security;
+using MeuDeck.DevHost;
+
+namespace MeuDeck.Tests;
+
+/// <summary>Live, gravação e microfone, com um OBS de mentira que imita o que o de verdade respondeu.</summary>
+public sealed class ObsControlTests : IAsyncLifetime
+{
+    private const string Microphone = "Mic/Aux";
+
+    private readonly FakeObs _obs = new();
+    private readonly TestRuntime _test = new();
+
+    private ObsStudio Studio => _test.Runtime.Obs;
+
+    public async ValueTask InitializeAsync()
+    {
+        await _obs.OpenAsync();
+        _test.ObsSettings = new ObsSettings.Ready(_obs.Port, "segredo");
+        Studio.Reconnect();
+        await UntilAsync(() => Studio.State.Status == ObsStatus.Connected);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _test.DisposeAsync();
+        await _obs.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task Live_so_comeca_e_so_encerra_com_um_segundo_toque()
+    {
+        var key = Create("obs-stream");
+        Assert.Equal((true, false), (StateOf(key).Available, StateOf(key).Active));
+        var first = await PressAsync(key);
+        Assert.Equal((false, true, "Toque de novo para começar a live."), (first.Ok, first.NeedsConfirmation, first.Message));
+        await Task.Delay(200, TestContext.Current.CancellationToken);
+        Assert.False(_obs.IsStreaming);
+
+        Assert.True((await PressAsync(key, isConfirmed: true)).Ok);
+        Assert.True(_obs.IsStreaming);
+        Assert.Equal((true, null), (StateOf(key).Active, StateOf(key).Name));
+        Assert.InRange(StateOf(key).Elapsed!.Value, 0, 5000);
+
+        Assert.Equal((true, "Toque de novo para encerrar a live."), ((await PressAsync(key)).NeedsConfirmation, (await PressAsync(key)).Message));
+        Assert.True(_obs.IsStreaming);
+        Assert.True((await PressAsync(key, isConfirmed: true)).Ok);
+        await UntilAsync(() => !_obs.IsStreaming && StateOf(key).Active == false);
+        Assert.Null(StateOf(key).Elapsed);
+    }
+
+    [Fact]
+    public async Task Gravar_comeca_com_um_toque_e_encerra_com_dois()
+    {
+        var key = Create("obs-recording");
+        Assert.True((await PressAsync(key)).Ok);
+        Assert.True(_obs.IsRecording);
+        Assert.True((await PressAsync(key)).NeedsConfirmation);
+        Assert.True(_obs.IsRecording);
+        var result = await PressAsync(key, isConfirmed: true);
+        Assert.Equal((true, "Gravação salva no PC."), (result.Ok, result.Message));
+        await UntilAsync(() => !_obs.IsRecording && StateOf(key).Active == false);
+        Assert.False(_obs.IsStreaming);
+    }
+
+    [Fact]
+    public async Task Live_que_nao_conecta_e_explicada_e_a_tecla_volta_ao_que_era()
+    {
+        _obs.StreamFails = true;
+        var key = Create("obs-stream");
+        var result = await PressAsync(key, isConfirmed: true);
+        Assert.False(result.Ok);
+        Assert.Contains("não conseguiu começar a live", result.Message);
+        Assert.Equal(new ButtonState { Active = false }, StateOf(key));
+    }
+
+    [Fact]
+    public async Task Enquanto_conecta_a_tecla_mostra_e_um_novo_toque_nao_atrapalha()
+    {
+        _obs.ConnectTime = TimeSpan.FromMilliseconds(600);
+        var key = Create("obs-stream");
+        var starting = PressAsync(key, isConfirmed: true);
+        await UntilAsync(() => StateOf(key).Busy == true);
+        Assert.Equal("Começando", StateOf(key).Name);
+        Assert.Contains("ainda está começando", (await PressAsync(key, isConfirmed: true)).Message);
+        Assert.True((await starting).Ok);
+
+        Assert.True((await PressAsync(key, isConfirmed: true)).Ok);
+        await UntilAsync(() => StateOf(key).Name == "Encerrando");
+        Assert.Contains("já está encerrando", (await PressAsync(key, isConfirmed: true)).Message);
+        await UntilAsync(() => StateOf(key).Active == false);
+    }
+
+    /// <summary>Um site de lives lento passa do tempo que o celular espera. Isso não é uma falha.</summary>
+    [Fact]
+    public async Task Conexao_demorada_nao_vira_erro()
+    {
+        _obs.ConnectTime = TimeSpan.FromSeconds(4.5);
+        var key = Create("obs-stream");
+        var result = await PressAsync(key, isConfirmed: true);
+        Assert.True(result.Ok);
+        Assert.Contains("ainda está conectando", result.Message);
+        await UntilAsync(() => StateOf(key).Active == true);
+    }
+
+    [Fact]
+    public async Task O_que_acontece_no_pc_aparece_no_painel_mesmo_sem_uma_tecla()
+    {
+        await _obs.StartOutputAsync("Stream");
+        await _obs.StartOutputAsync("Record");
+        await UntilAsync(() => _test.Runtime.Live.Obs is { Stream.IsRunning: true, Recording.IsRunning: true });
+        await _obs.DropStreamAsync();
+        await UntilAsync(() => _test.Runtime.Live.Obs.Stream.IsReconnecting);
+        await _obs.PauseRecordingAsync();
+        await UntilAsync(() => _test.Runtime.Live.Obs.Recording.IsPaused);
+
+        var (live, recording) = (Create("obs-stream"), Create("obs-recording"));
+        Assert.Equal((true, "Reconectando", null), (StateOf(live).Active, StateOf(live).Name, StateOf(live).Elapsed));
+        Assert.Equal((true, "Pausada", null), (StateOf(recording).Active, StateOf(recording).Name, StateOf(recording).Elapsed));
+        var paused = _test.Runtime.Live.Obs.Recording.Elapsed;
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        Assert.Equal(paused, _test.Runtime.Live.Obs.Recording.Elapsed);
+    }
+
+    /// <summary>O MeuDeck pode abrir no meio de uma live.</summary>
+    [Fact]
+    public async Task Ao_conectar_ja_sabe_ha_quanto_tempo_esta_no_ar()
+    {
+        await _obs.StartOutputAsync("Stream");
+        await Task.Delay(700, TestContext.Current.CancellationToken);
+        await using var late = new TestRuntime { ObsSettings = new ObsSettings.Ready(_obs.Port, "segredo") };
+        late.Runtime.Obs.Reconnect();
+        await UntilAsync(() => late.Runtime.Live.Obs.Stream.IsRunning);
+        Assert.InRange(late.Runtime.Live.Obs.Stream.Elapsed, 650, 5000);
+    }
+
+    [Fact]
+    public async Task Tecla_do_microfone_silencia_e_diz_que_esta_mudo()
+    {
+        var offer = Offers().Single(candidate => candidate.Label == "Silenciar Mic/Aux");
+        Assert.Equal(("Microfone", "mic"), (offer.Name, offer.Icon));
+        var key = Create(offer.Key, offer.Name, offer.Icon);
+        Assert.Equal(new ButtonState { Open = true }, StateOf(key));
+        Assert.True((await PressAsync(key)).Ok);
+        Assert.True(_obs.IsMuted(Microphone));
+        await UntilAsync(() => StateOf(key).Open == false);
+        Assert.Equal(("Microfone (mudo)", "mic-off"), (StateOf(key).Name, StateOf(key).Icon));
+        Assert.True((await PressAsync(key)).Ok);
+        Assert.False(_obs.IsMuted(Microphone));
+        await UntilAsync(() => StateOf(key).Open == true);
+
+        await _obs.MuteAsync(Microphone, isMuted: true); // alguém clicou no OBS
+        await UntilAsync(() => StateOf(key).Open == false);
+    }
+
+    [Fact]
+    public async Task So_oferece_o_que_tem_som_com_o_microfone_primeiro()
+    {
+        Assert.Equal(
+            ["Começar ou encerrar a live", "Começar ou encerrar a gravação", "Silenciar Mic/Aux", "Silenciar Áudio do desktop"],
+            Offers().Select(offer => offer.Label));
+
+        await _obs.CloseAsync();
+        await UntilAsync(() => Studio.State.Status == ObsStatus.Closed);
+        Assert.Equal(2, Offers().Count);
+        Assert.Contains("Abra o OBS", _test.Runtime.Editor.Catalog.Groups.Single(group => group.Name == "Controles do OBS").Note);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task Microfone_renomeado_no_obs_continua_na_tecla_se_a_versao_informa_o_identificador(bool reportsIds, bool isFound)
+    {
+        _obs.ReportsIds = reportsIds;
+        Studio.Reconnect();
+        await UntilAsync(() => Studio.State.Inputs.Any(input => input.Id is not null == reportsIds));
+        var key = Create(Offers().Single(offer => offer.Icon == "mic").Key);
+        await _obs.RenameInputAsync(Microphone, "Minha voz");
+        await UntilAsync(() => Studio.State.Inputs.Any(input => input.Name == "Minha voz"));
+        Assert.Equal(isFound, StateOf(key).Available);
+        if (!isFound) Assert.Contains("não está no OBS agora", (await PressAsync(key)).Message);
+    }
+
+    [Fact]
+    public async Task Com_o_obs_fechado_as_teclas_ficam_em_repouso_e_explicam()
+    {
+        string[] keys = [Create("obs-stream"), Create("obs-recording"), Create(Offers().Single(offer => offer.Icon == "mic").Key)];
+        await _obs.StartOutputAsync("Stream");
+        await UntilAsync(() => Studio.State.Stream.IsRunning);
+        await _obs.CloseAsync();
+        await UntilAsync(() => Studio.State.Status == ObsStatus.Closed);
+        Assert.False(_test.Runtime.Live.Obs.Stream.IsRunning);
+        foreach (var key in keys)
+        {
+            Assert.Equal(new ButtonState { Available = false }, StateOf(key));
+            Assert.Equal("O OBS está fechado no PC.", (await PressAsync(key, isConfirmed: true)).Message);
+        }
+    }
+
+    [Fact]
+    public async Task Obs_que_nao_conhece_os_pedidos_novos_continua_com_as_cenas()
+    {
+        _obs.OnlyKnowsScenes = true;
+        Studio.Reconnect();
+        await UntilAsync(() => Studio.State is { Status: ObsStatus.Connected, Inputs.Count: 0 });
+        Assert.Equal(3, Studio.State.Scenes.Count);
+        var result = await PressAsync(Create("obs-recording"));
+        Assert.Equal((false, "O OBS não aceitou. Tente de novo."), (result.Ok, result.Message));
+    }
+
+    private IReadOnlyList<ActionOffer> Offers() =>
+        _test.Runtime.Editor.Catalog.Groups.Single(group => group.Name == "Controles do OBS").Offers;
+
+    private ButtonState StateOf(string button) => _test.Runtime.Live.Buttons[button];
+
+    private string Create(string offer, string name = "", string icon = "star")
+    {
+        var result = _test.Runtime.Editor.Apply(new CreateButton("main", name, icon, "#e5383b", offer));
+        Assert.True(result.Ok, result.Message);
+        return result.Id!;
+    }
+
+    private Task<ActionResult> PressAsync(string button, bool isConfirmed = false) => _test.Runtime.Actions.PressAsync(
+        button, new Press(new PairedDevice("id", "Celular", "", default, default), isConfirmed), CancellationToken.None);
+
+    private static async Task UntilAsync(Func<bool> check)
+    {
+        for (var i = 0; i < 400; i++)
+        {
+            if (check()) return;
+            await Task.Delay(25);
+        }
+        Assert.Fail("Tempo esgotado.");
+    }
+}

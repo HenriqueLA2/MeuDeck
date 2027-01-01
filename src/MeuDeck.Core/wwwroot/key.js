@@ -1,3 +1,4 @@
+import { Clock } from './clock.js';
 import { h, loadImage, vibrate, vibrateError } from './dom.js';
 import { icon } from './icons.js';
 
@@ -8,6 +9,9 @@ const OLD_IMAGE_TIME = 1500;
 export class Key {
   #icon = h('span', { class: 'icon' });
   #name = h('span', { class: 'name' });
+  #clock = new Clock(this.#name);
+  #live = {};
+  #isArmed = false;
   #shape = null;
   #image = null;
 
@@ -20,20 +24,22 @@ export class Key {
   /** Troca a aparência cadastrada. */
   dress(button) {
     this.button = button;
-    this.element.style.setProperty('--color', button.color);
-    this.element.style.setProperty('--ink', readableInk(button.color));
     this.setLive();
   }
 
   /** @param live O que muda sozinho; o que faltar mantém a aparência cadastrada. */
   setLive(live = {}) {
-    this.#name.textContent = live.name ?? this.button.name;
-    this.element.setAttribute('aria-label', live.name ? `${this.button.name}: ${live.name}` : this.button.name);
+    this.#live = live;
+    const color = live.color ?? this.button.color;
+    this.element.style.setProperty('--color', color);
+    this.element.style.setProperty('--ink', readableInk(color));
+    this.#showName();
     this.element.toggleAttribute('data-idle', live.available === false);
-    // Só existe em botões de um grupo, como as cenas do OBS: diz qual é a atual.
+    this.element.toggleAttribute('data-busy', live.busy === true);
+    // Só existe no que vai ao ar: diz qual cena é a atual, e se há uma live ou uma gravação.
     if (live.active == null) this.element.removeAttribute('aria-pressed');
     else this.element.setAttribute('aria-pressed', live.active);
-    // Só existe em botões de aplicativo: diz se ele está aberto no PC.
+    // Só existe no que se liga: um aplicativo, um modo, um microfone.
     if (live.open == null) delete this.element.dataset.open;
     else this.element.dataset.open = live.open;
     this.#setIcon(live.icon ?? this.button.icon, live.iconImage);
@@ -46,15 +52,25 @@ export class Key {
     this.element.setAttribute('aria-label', `Editar ${this.button.name}`);
   }
 
-  /** Mostra que a tecla foi tocada e, quando o PC responder, se deu certo. */
+  /** Pede o segundo toque, na própria tecla, que é para onde a pessoa está olhando. */
+  set isArmed(value) {
+    this.#isArmed = value;
+    this.element.toggleAttribute('data-armed', value);
+    this.#showName();
+  }
+
+  /**
+   * Mostra que a tecla foi tocada e, quando o PC responder, se deu certo.
+   * @param action Devolve "ok", "error" ou nada, se ainda não há o que mostrar.
+   */
   async run(action) {
     vibrate(12);
     const busy = setTimeout(() => this.element.setAttribute('aria-busy', 'true'), BUSY_AFTER);
-    const ok = await action();
+    const result = await action();
     clearTimeout(busy);
     this.element.removeAttribute('aria-busy');
-    this.flash(ok ? 'ok' : 'error');
-    if (!ok) vibrateError();
+    if (result) this.flash(result);
+    if (result === 'error') vibrateError();
   }
 
   /** @param result "ok" ou "error". */
@@ -62,6 +78,14 @@ export class Key {
     delete this.element.dataset.result;
     void this.element.offsetWidth; // sem isto, a animação não recomeça em toques seguidos
     this.element.dataset.result = result;
+  }
+
+  #showName() {
+    this.#clock.stop();
+    const text = this.#isArmed ? 'Toque de novo' : this.#live.name;
+    this.element.setAttribute('aria-label', text ? `${this.button.name}: ${text}` : this.button.name);
+    if (!text && this.#live.elapsed != null) this.#clock.start(this.#live.elapsed);
+    else this.#name.textContent = text ?? this.button.name;
   }
 
   /** @param path Ícone do próprio aplicativo. Até ele chegar, ou se falhar, fica o desenho genérico. */

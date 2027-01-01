@@ -1,13 +1,13 @@
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using MeuDeck.Core.Images;
-using MeuDeck.Core.Spotify;
+using MeuDeck.Core.Media;
 using Windows.Storage.Streams;
 
 namespace MeuDeck.App.Platform;
 
 /// <summary>Lê a capa oferecida pelo Windows e tira a moldura com o logotipo do Spotify.</summary>
-internal sealed class SpotifyArtwork
+internal sealed class MediaArtwork
 {
     private const ulong MaxBytes = 4 * 1024 * 1024;
 

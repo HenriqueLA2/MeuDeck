@@ -280,10 +280,7 @@ describe('painel no celular', { concurrency: false }, () => {
     const playIcon = (name) => play.locator(`[data-icon="${name}"]`).waitFor();
     const song = (title) => page.waitForFunction((text) => document.querySelector('.status strong')?.textContent === text, title);
     await pair(page, pc);
-    await play.tap();
-    await page.waitForSelector('.key[data-result="error"]');
-    assert.match(await page.textContent('.toast'), /Abra o app/);
-
+    await page.waitForSelector('.key[aria-label="Tocar"][data-open="false"]'); // fechado, mas dá para abrir
     await pc.command('spotify-open', 'spotify');
     await song('Águas de março');
     await page.waitForSelector('.key[data-image]');
@@ -302,7 +299,7 @@ describe('painel no celular', { concurrency: false }, () => {
 
     await pc.command('spotify-close', 'spotify');
     await page.waitForFunction(() => document.querySelector('.status').textContent === 'PC-SALA');
-    await page.waitForSelector('.key[data-idle][aria-label="Tocar"]:not([data-image])');
+    await page.waitForSelector('.key[data-open="false"][aria-label="Tocar"]:not([data-image])');
   });
 
   it('destaca a cena do OBS que está no ar, trocada pelo celular ou pelo PC', async () => {
@@ -352,7 +349,7 @@ describe('painel no celular', { concurrency: false }, () => {
     await pc.command('apps-close', 'apps');
     await page.waitForSelector(key('Navegador', '[data-open="false"]'));
     await pc.command('apps-clear', 'apps');
-    await page.waitForFunction(() => !document.querySelector('.key[data-open]'));
+    await page.waitForSelector(key('Navegador'), { state: 'detached' });
   });
 
   it('acende só as teclas das cenas novas, sem redesenhar as outras', async () => {

@@ -6,11 +6,11 @@ using MeuDeck.Core.Copies;
 using MeuDeck.Core.Editing;
 using MeuDeck.Core.Images;
 using MeuDeck.Core.Logging;
+using MeuDeck.Core.Media;
 using MeuDeck.Core.Network;
 using MeuDeck.Core.Obs;
 using MeuDeck.Core.Security;
 using MeuDeck.Core.Server;
-using MeuDeck.Core.Spotify;
 using MeuDeck.Core.Updates;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -26,7 +26,10 @@ public sealed record DeckRuntimeOptions
 
     public required IDesktopNotifier Notifier { get; init; }
 
-    public required Func<ILoggerFactory, ISpotifyPlayer> CreateSpotifyPlayer { get; init; }
+    public required Func<ILoggerFactory, IDesktopApps> CreateDesktopApps { get; init; }
+
+    /// <summary>Chamado depois de <see cref="CreateDesktopApps"/>.</summary>
+    public required Func<ILoggerFactory, IMediaPlayer> CreateMediaPlayer { get; init; }
 
     /// <summary>Como falar com o OBS deste PC; ver <see cref="ObsSettings.Read"/>.</summary>
     public required Func<ObsSettings> ReadObsSettings { get; init; }
@@ -34,13 +37,11 @@ public sealed record DeckRuntimeOptions
     /// <summary>De quanto em quanto tempo procurar o OBS enquanto ele não responde.</summary>
     public TimeSpan ObsRetryDelay { get; init; } = TimeSpan.FromSeconds(3);
 
-    public required Func<ILoggerFactory, IDesktopApps> CreateDesktopApps { get; init; }
-
     /// <summary>Quanto esperar pela porta de sempre antes de mudar para outra, o que obriga a ler o QR code de novo.</summary>
     public TimeSpan PortPatience { get; init; } = TimeSpan.FromSeconds(6);
 
-    /// <summary>De quanto em quanto tempo ver quais aplicativos estão abertos.</summary>
-    public TimeSpan OpenAppsInterval { get; init; } = TimeSpan.FromSeconds(2);
+    /// <summary>De quanto em quanto tempo conferir as janelas abertas e o volume, com um celular conectado.</summary>
+    public TimeSpan WatchInterval { get; init; } = TimeSpan.FromSeconds(2);
 
     /// <summary>Endereços do PC e as redes em que eles estão; ver <see cref="LanDiscovery"/>.</summary>
     public required Func<IReadOnlyList<LanAddress>> DiscoverAddresses { get; init; }
@@ -66,7 +67,8 @@ public sealed class DeckRuntime : IAsyncDisposable
     private readonly FileLoggerProvider _log;
     private readonly ILoggerFactory _loggers;
     private readonly SecurityStore _security;
-    private readonly OpenApps _openApps;
+    private readonly IMediaPlayer _player;
+    private readonly PanelWatch _watch;
 
     /// <exception cref="DataFileException">Um arquivo não pode ser usado agora. A mensagem é para a pessoa.</exception>
     public DeckRuntime(DeckRuntimeOptions options)
@@ -82,7 +84,7 @@ public sealed class DeckRuntime : IAsyncDisposable
 
         try
         {
-            Config = new ConfigStore(ConfigPath(folder), _loggers.CreateLogger<ConfigStore>());
+            Config = new ConfigStore(PanelPath(folder), Path.Combine(folder, "config.json"), _loggers.CreateLogger<ConfigStore>());
             _security = new SecurityStore(SecurityPath(folder), options.Protector, options.Time, _loggers.CreateLogger<SecurityStore>());
             Apps = new AllowedApps(folder, _loggers.CreateLogger<AllowedApps>());
             if (options.AppVersion is { } version)
@@ -112,24 +114,30 @@ public sealed class DeckRuntime : IAsyncDisposable
         Certificates = new CertificateManager(
             Path.Combine(folder, "certificates"), MachineName, options.Protector, options.Time,
             _loggers.CreateLogger<CertificateManager>());
-        Spotify = options.CreateSpotifyPlayer(_loggers);
         ObsConfiguration = new ObsConfiguration(_security, options.ReadObsSettings);
         Obs = new ObsStudio(ObsConfiguration.Read, options.ObsRetryDelay, _loggers.CreateLogger<ObsStudio>());
         ObsConfiguration.Changed += Obs.Reconnect;
         _ = new SceneButtons(Obs, Config, _loggers.CreateLogger<SceneButtons>());
         var desktop = options.CreateDesktopApps(_loggers);
-        _openApps = new OpenApps(
-            Apps, desktop, () => Hub!.Phones.Count > 0, options.OpenAppsInterval, _loggers.CreateLogger<OpenApps>());
+        var openApps = new OpenApps(Apps, desktop, _loggers.CreateLogger<OpenApps>());
+        _player = options.CreateMediaPlayer(_loggers);
+        Media = new MediaRemote(Path.Combine(folder, "media.json"), _player, _loggers.CreateLogger<MediaRemote>());
+        _watch = new PanelWatch(() => Hub!.Phones.Count > 0, options.WatchInterval, () =>
+        {
+            openApps.Refresh();
+            Media.Refresh();
+        }, _loggers.CreateLogger<PanelWatch>());
         IReadOnlyList<IActionHandler> handlers =
         [
             // Também é a ordem em que o celular vê as ações ao montar uma tecla.
-            new SpotifyActionHandler(Spotify),
+            new MediaActionHandler(Media),
             new ObsSceneActionHandler(Obs, _loggers.CreateLogger<ObsSceneActionHandler>()),
-            new AppActionHandler(Apps, desktop, _openApps),
+            new ObsControlActionHandler(Obs, _loggers.CreateLogger<ObsControlActionHandler>()),
+            new AppActionHandler(Apps, desktop, openApps),
             new TestActionHandler(options.Notifier),
         ];
         Actions = new ActionDispatcher(Config, handlers, _loggers.CreateLogger<ActionDispatcher>());
-        Live = new LiveState(Config, handlers, Spotify);
+        Live = new LiveState(Config, handlers, Media, Obs, openApps);
         Editor = new DeckEditor(Config, new ActionCatalog(handlers), _loggers.CreateLogger<DeckEditor>());
         Hub = new DeckHub(MachineName, Config, Live, Devices, Actions, Editor, options.Time, _loggers.CreateLogger<DeckHub>());
 
@@ -147,12 +155,12 @@ public sealed class DeckRuntime : IAsyncDisposable
         Apps.Changed += change =>
         {
             Config.Update(config => appButtons.Apply(config, change));
-            Task.Run(_openApps.Refresh);
+            _watch.CheckNow();
         };
-        Hub.PhonesChanged += () => Task.Run(_openApps.Refresh); // quem acabou de conectar já vê a situação atual
+        Hub.PhonesChanged += _watch.CheckNow; // quem acabou de conectar já vê a situação atual
         // Só depois de todos os interessados estarem ouvindo.
         Obs.Start();
-        _openApps.Start();
+        _watch.Start();
     }
 
     /// <summary>
@@ -162,7 +170,7 @@ public sealed class DeckRuntime : IAsyncDisposable
     /// <exception cref="DataFileException">Não pode. A mensagem é para a pessoa.</exception>
     public static void CheckData(string folder)
     {
-        new JsonFile<DeckConfig>(ConfigPath(folder), DeckConfig.CurrentVersion, NullLogger.Instance).RefuseNewer();
+        new JsonFile<DeckConfig>(PanelPath(folder), DeckConfig.CurrentVersion, NullLogger.Instance).RefuseNewer();
         SecurityStore.CheckData(SecurityPath(folder));
     }
 
@@ -194,7 +202,8 @@ public sealed class DeckRuntime : IAsyncDisposable
 
     public CertificateManager Certificates { get; }
 
-    public ISpotifyPlayer Spotify { get; }
+    /// <summary>O que as teclas de música e vídeo controlam.</summary>
+    public MediaRemote Media { get; }
 
     /// <summary>Aplicativos que o celular pode abrir.</summary>
     public AllowedApps Apps { get; }
@@ -229,20 +238,20 @@ public sealed class DeckRuntime : IAsyncDisposable
     /// <summary>Endereço que o celular deve abrir para um dos IPs do PC.</summary>
     public string UrlFor(LanAddress address) => $"https://{address.Address}:{Server.Port}";
 
-    private static string ConfigPath(string folder) => Path.Combine(folder, "config.json");
+    private static string PanelPath(string folder) => Path.Combine(folder, "panel.json");
 
     private static string SecurityPath(string folder) => Path.Combine(folder, "security.json");
 
     private PanelImage? FindImage(string id) =>
-        Spotify.State.Cover is { } cover && cover.Id == id ? cover : Apps.FindIcon(id);
+        Media.State.Cover is { } cover && cover.Id == id ? cover : Apps.FindIcon(id);
 
     public async ValueTask DisposeAsync()
     {
         Updates?.Dispose();
         await Server.DisposeAsync();
         await Obs.DisposeAsync();
-        await _openApps.DisposeAsync();
-        (Spotify as IDisposable)?.Dispose();
+        await _watch.DisposeAsync();
+        (_player as IDisposable)?.Dispose();
         Lan.Dispose();
         Certificates.Dispose();
         _security.Dispose();

@@ -14,14 +14,26 @@ const PHONE = { viewport: { width: 412, height: 860 }, hasTouch: true, isMobile:
 
 /** A tecla que mostra uma notificação no PC. */
 const TEST_KEY = '.key[aria-label="Testar conexão"]';
+/** Um painel pequeno, para os testes não mudarem a cada tecla pronta que o app ganhar. */
+const SMALL_PANEL = {
+  version: 5,
+  pages: [{ id: 'main', name: 'Principal', buttons: [
+    { id: 'spotify-previous', name: 'Anterior', icon: 'previous', color: '#1db954', action: { type: 'spotify', command: 'previous' } },
+    { id: 'spotify-play-pause', name: 'Tocar', icon: 'play', color: '#1db954', action: { type: 'spotify', command: 'playPause' } },
+    { id: 'spotify-next', name: 'Próxima', icon: 'next', color: '#1db954', action: { type: 'spotify', command: 'next' } },
+    { id: 'test-connection', name: 'Testar conexão', icon: 'signal', color: '#2f6bff', action: { type: 'test' } },
+  ] }],
+};
 /** Só no Linux e no macOS dá para pausar o programa que faz o papel do PC. */
 const CAN_FREEZE = process.platform !== 'win32';
 
 /** O PC: o servidor de verdade, com comandos para simular o que acontece nele. */
 class Pc {
-  static async start() {
+  /** @param panel Conteúdo do arquivo do painel. Nulo começa com o de uma instalação nova. */
+  static async start({ panel = SMALL_PANEL } = {}) {
     const pc = new Pc();
     pc.folder = fs.mkdtempSync(path.join(os.tmpdir(), 'meudeck-painel-'));
+    if (panel) fs.writeFileSync(path.join(pc.folder, 'panel.json'), JSON.stringify(panel));
     // Cada PC de teste tem a própria porta: assim vários testes podem rodar ao mesmo tempo.
     const security = path.join(pc.folder, 'security.json');
     if (!fs.existsSync(security)) {
@@ -220,4 +232,4 @@ async function until(check, what, limit = 10000) {
   }
 }
 
-module.exports = { CAN_FREEZE, Finger, PHONE, TEST_KEY, Pc, acceptWarning, arrive, launch, launchTrusting, lights, openPhone, pair, typePin, until };
+module.exports = { CAN_FREEZE, Finger, PHONE, SMALL_PANEL, TEST_KEY, Pc, acceptWarning, arrive, launch, launchTrusting, lights, openPhone, pair, typePin, until };

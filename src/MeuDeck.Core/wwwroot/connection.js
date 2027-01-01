@@ -66,8 +66,11 @@ export class Connection extends EventTarget {
     this.#retryNow();
   }
 
-  /** Toca um botão e devolve { ok, message }. */
-  press(buttonId) { return this.#ask({ type: 'press', button: buttonId }); }
+  /**
+   * Toca um botão e devolve { ok, message, confirm }. Com "confirm", nada aconteceu ainda: o PC quer um segundo toque.
+   * @param confirmed É o segundo toque.
+   */
+  press(buttonId, confirmed) { return this.#ask({ type: 'press', button: buttonId, confirmed }); }
 
   /** Pede uma mudança no painel e devolve { ok, message, id }, com o que ela criou. */
   edit(change) { return this.#ask({ type: 'edit', edit: change }); }

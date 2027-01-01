@@ -7,7 +7,7 @@ namespace MeuDeck.Tests;
 
 public sealed class CopyTests : IAsyncDisposable
 {
-    private static readonly AppChoice Chat = new("Bate-papo", @"C:\Programas\chat.exe", FakeSpotify.Cover(1));
+    private static readonly AppChoice Chat = new("Bate-papo", @"C:\Programas\chat.exe", FakeMedia.Cover(1));
 
     private readonly TestRuntime _test = new();
 
@@ -61,7 +61,7 @@ public sealed class CopyTests : IAsyncDisposable
         AssertSamePanel(wanted, _test.Runtime.Config.Current);
         AssertSamePanel(wanted, announced!);
         Assert.Equal(app, Assert.Single(_test.Runtime.Apps.All));
-        Assert.Equal(FakeSpotify.Cover(1).Path, _test.Runtime.Live.Buttons[key.Id].IconImage);
+        Assert.Equal(FakeMedia.Cover(1).Path, _test.Runtime.Live.Buttons[key.Id].IconImage);
         // O painel que foi trocado também ficou guardado: dá para desistir da restauração.
         AssertSamePanel(mess, Copies.ReadKept()[0].Copy.Panel);
     }
@@ -78,7 +78,7 @@ public sealed class CopyTests : IAsyncDisposable
         _test.Runtime.Restore(Assert.Single(Copies.ReadKept()).Copy);
         var state = _test.Runtime.Live.Buttons[key.Id];
         Assert.True(state.Available);
-        Assert.Equal(FakeSpotify.Cover(1).Path, state.IconImage);
+        Assert.Equal(FakeMedia.Cover(1).Path, state.IconImage);
     }
 
     [Fact]

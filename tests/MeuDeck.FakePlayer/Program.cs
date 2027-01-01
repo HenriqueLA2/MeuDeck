@@ -9,30 +9,60 @@ namespace MeuDeck.FakePlayer;
 /// <summary>
 /// Player de mentira para o teste no Windows. Ele se registra na mídia do sistema como um app comum
 /// e anota os comandos que recebe. O Windows identifica o player pelo nome do .exe, então uma cópia
-/// chamada Spotify.exe se passa pelo Spotify. Uso: Nome.exe [arquivo de registro]
+/// chamada Spotify.exe se passa pelo Spotify. Uso: Nome.exe [arquivo de registro] [--calado]
+/// <para>
+/// Com "--calado", ele abre como o Spotify de verdade: sem se apresentar ao Windows até a primeira música, que só
+/// começa quando a janela recebe o comando de tocar de um teclado.
+/// </para>
+/// <para>
+/// Aberto sem argumentos, como pelo Menu Iniciar, ele os lê de um arquivo com o mesmo nome e final ".args", um por
+/// linha. Um atalho com argumentos não serviria: o Windows daria ao player um código sem o nome do programa.
+/// </para>
 /// </summary>
 internal sealed class PlayerForm : Form
 {
+    private const int AppCommand = 0x0319;
+    private const int PlayPause = 14;
+
     private readonly string _log;
+    private readonly bool _isQuiet;
     private SystemMediaTransportControls? _media;
     private int _song = 1;
 
-    private PlayerForm(string log)
+    private PlayerForm(string log, bool isQuiet)
     {
-        _log = log;
+        (_log, _isQuiet) = (log, isQuiet);
         Text = Path.GetFileNameWithoutExtension(Environment.ProcessPath);
     }
 
     [STAThread]
     private static void Main(string[] args)
     {
+        if (args.Length == 0) args = File.ReadAllLines(Path.ChangeExtension(Environment.ProcessPath!, ".args"));
         ApplicationConfiguration.Initialize();
-        Application.Run(new PlayerForm(args[0]));
+        Application.Run(new PlayerForm(args[0], args.Contains("--calado")));
     }
 
     protected override async void OnShown(EventArgs e)
     {
         base.OnShown(e);
+        if (!_isQuiet) await StartAsync();
+    }
+
+    protected override void WndProc(ref Message message)
+    {
+        if (message.Msg == AppCommand && ((message.LParam.ToInt64() >> 16) & 0xFFF) == PlayPause)
+        {
+            File.AppendAllText(_log, "Teclado" + Environment.NewLine);
+            message.Result = 1;
+            if (_media is null) _ = StartAsync();
+            return;
+        }
+        base.WndProc(ref message);
+    }
+
+    private async Task StartAsync()
+    {
         _media = SystemMediaTransportControlsInterop.GetForWindow(Handle);
         _media.IsPlayEnabled = _media.IsPauseEnabled = _media.IsNextEnabled = _media.IsPreviousEnabled = true;
         _media.ButtonPressed += (_, press) => BeginInvoke(() => OnCommand(press.Button));
