@@ -32,6 +32,7 @@ public sealed class FakeObs(string password = "segredo", bool reportsIds = true)
     private readonly List<FakeInput> _inputs =
     [
         new("Áudio do desktop", "wasapi_output_capture"), new("Mic/Aux", "wasapi_input_capture"), new("Logotipo", "image_source", HasSound: false),
+        new("Captura de jogo", "game_capture"), new("Alertas", "browser_source"), new("Webcam", "dshow_input"),
     ];
     private readonly Dictionary<string, FakeOutput> _outputs = new() { ["Stream"] = new(), ["Record"] = new() };
 
@@ -52,6 +53,24 @@ public sealed class FakeObs(string password = "segredo", bool reportsIds = true)
 
     /// <summary>Imita uma versão que não atende a pedidos sobre som, live e gravação.</summary>
     public bool OnlyKnowsScenes { get; set; }
+
+    /// <summary>Falso imita versões até a 30.0, que não avisam quando as configurações de uma fonte mudam.</summary>
+    public bool ReportsSettings { get; set; } = true;
+
+    /// <summary>Fontes que não estão na cena no ar: o medidor de volume não fala delas.</summary>
+    public HashSet<string> OffAir { get; } = [];
+
+    /// <summary>Sem ele, a webcam não manda som nenhum, mas o OBS aceita silenciá-la do mesmo jeito.</summary>
+    public bool WebcamHasMicrophone { get; set; }
+
+    /// <summary>Quanto o primeiro som da webcam demora a chegar. Em uma placa de captura, pode ser meio segundo.</summary>
+    public TimeSpan SoundDelay { get; set; }
+
+    /// <summary>O medidor de volume está ligado, mandando vinte avisos por segundo.</summary>
+    public bool IsMeasuring { get; private set; }
+
+    /// <summary>Quantas vezes perguntaram quais são as fontes.</summary>
+    public int InputReadings { get; private set; }
 
     public bool IsStreaming => _outputs["Stream"].IsActive;
 
@@ -172,6 +191,17 @@ public sealed class FakeObs(string password = "segredo", bool reportsIds = true)
         await SendEventAsync("InputNameChanged", details);
     }
 
+    /// <summary>Muda algo nas propriedades de uma fonte.</summary>
+    public async Task ChangeSettingAsync(string input, string setting, JsonNode value)
+    {
+        var changed = _inputs.Single(candidate => candidate.Name == input);
+        changed.Settings[setting] = value;
+        if (!ReportsSettings) return;
+        var details = DescribeInput(changed);
+        details["inputSettings"] = changed.Settings.DeepClone();
+        await SendEventAsync("InputSettingsChanged", details);
+    }
+
     public Task StartOutputAsync(string kind) => ChangeOutputAsync(kind, isActive: true);
 
     public Task StopOutputAsync(string kind) => ChangeOutputAsync(kind, isActive: false);
@@ -223,8 +253,39 @@ public sealed class FakeObs(string password = "segredo", bool reportsIds = true)
         }
         await SendAsync(socket, 2, new JsonObject { ["negotiatedRpcVersion"] = 1 });
         _client = socket;
-        while (await ReadAsync(socket, buffer) is { } message) await AnswerAsync(socket, message["d"]!);
+        while (await ReadAsync(socket, buffer) is { } message)
+        {
+            if ((int)message["op"]! == 3) await ChangeSubscriptionsAsync(socket, (int)message["d"]!["eventSubscriptions"]!);
+            else await AnswerAsync(socket, message["d"]!);
+        }
+        IsMeasuring = false;
         _client = null;
+    }
+
+    private async Task ChangeSubscriptionsAsync(WebSocket socket, int subscriptions)
+    {
+        IsMeasuring = (subscriptions & (1 << 16)) != 0;
+        await SendAsync(socket, 2, new JsonObject { ["negotiatedRpcVersion"] = 1 });
+        if (IsMeasuring) _ = Task.Run(MeasureAsync);
+    }
+
+    private async Task MeasureAsync()
+    {
+        var time = Stopwatch.StartNew();
+        while (IsMeasuring)
+        {
+            await Task.Delay(50);
+            await SendEventAsync("InputVolumeMeters", new JsonObject
+            {
+                ["inputs"] = new JsonArray([.. _inputs.Where(input => input.HasSound && !OffAir.Contains(input.Name)).Select(input =>
+                {
+                    var hasLevels = input.Kind.StartsWith("wasapi") || (input.Kind == "dshow_input" && WebcamHasMicrophone && time.Elapsed >= SoundDelay);
+                    var level = new JsonObject { ["inputName"] = input.Name };
+                    level["inputLevelsMul"] = hasLevels ? new JsonArray(new JsonArray(0, 0, 0), new JsonArray(0, 0, 0)) : new JsonArray();
+                    return level;
+                })]),
+            });
+        }
     }
 
     private async Task AnswerAsync(WebSocket socket, JsonNode request)
@@ -260,7 +321,14 @@ public sealed class FakeObs(string password = "segredo", bool reportsIds = true)
                 data = new JsonObject { ["desktop1"] = _inputs[0].Name, ["desktop2"] = null, ["mic1"] = _inputs[1].Name, ["mic2"] = null };
                 break;
             case "GetInputList" when !OnlyKnowsScenes:
+                InputReadings++;
                 data = new JsonObject { ["inputs"] = new JsonArray([.. _inputs.Select(DescribeInput)]) };
+                break;
+            case "GetInputSettings" when !OnlyKnowsScenes:
+                data = new JsonObject
+                {
+                    ["inputSettings"] = _inputs.Single(candidate => candidate.Name == (string?)request["requestData"]!["inputName"]).Settings.DeepClone(),
+                };
                 break;
             case "GetInputMute" or "SetInputMute" when !OnlyKnowsScenes:
                 var input = _inputs.FirstOrDefault(candidate => candidate.Name == (string?)request["requestData"]!["inputName"]);
@@ -365,9 +433,13 @@ public sealed class FakeObs(string password = "segredo", bool reportsIds = true)
         }
     }
 
+    /// <param name="HasSound">O tipo da fonte pode ter som: é só isso que o OBS confere antes de aceitar silenciá-la.</param>
     private sealed record FakeInput(string Name, string Kind, bool HasSound = true, bool IsMuted = false)
     {
         public string Id { get; } = Guid.NewGuid().ToString();
+
+        /// <summary>Só o que não está de fábrica, como no OBS de verdade.</summary>
+        public JsonObject Settings { get; } = [];
     }
 
     private sealed class FakeOutput

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using MeuDeck.Core.Config;
 
 namespace MeuDeck.Core.Obs;
@@ -17,9 +18,51 @@ public enum ObsStatus
 /// <param name="Id">Identificador que sobrevive a renomeações. Só versões mais novas do OBS informam.</param>
 public sealed record ObsScene(string Name, string? Id = null);
 
-/// <summary>Uma entrada de som do OBS.</summary>
+/// <summary>De onde vem o som de uma fonte do OBS.</summary>
+public enum ObsSound
+{
+    Microphone,
+    /// <summary>O "Áudio do desktop", que traz tudo o que toca no PC.</summary>
+    Desktop,
+    /// <summary>Um programa só, como um jogo. O som dele também sai pelo <see cref="Desktop"/>.</summary>
+    Program,
+    /// <summary>Um vídeo, um navegador ou outra fonte que com certeza tem som.</summary>
+    Media,
+    /// <summary>Depende do aparelho: uma webcam, por exemplo, pode não ter microfone.</summary>
+    Uncertain,
+}
+
+/// <summary>
+/// O que separa o som de uma fonte do resto do PC, nas propriedades dela. Vem desligado. Sem isso, o OBS aceita
+/// silenciar a fonte e responde que deu certo, mas não há som nenhum ali.
+/// </summary>
+/// <param name="Setting">Como o OBS guarda a opção.</param>
+/// <param name="Label">Como ela aparece na tela dele.</param>
+public sealed record ObsSoundOption(string Setting, string Label)
+{
+    private static readonly ObsSoundOption Capture = new("capture_audio", "Captura de áudio");
+    private static readonly ObsSoundOption Browser = new("reroute_audio", "Controlar áudio via OBS");
+
+    /// <summary>Nulo se o som desse tipo de fonte sempre passa pelo OBS.</summary>
+    public static ObsSoundOption? Of(string kind) => kind switch
+    {
+        "game_capture" or "window_capture" => Capture,
+        "browser_source" => Browser,
+        _ => null,
+    };
+
+    /// <param name="answer">Uma resposta ou um aviso do OBS com as configurações da fonte. Ele omite as que estão de fábrica.</param>
+    public bool IsOn(JsonElement answer) =>
+        answer.ValueKind == JsonValueKind.Object && answer.TryGetProperty("inputSettings", out var settings)
+        && settings.TryGetProperty(Setting, out var value) && value.ValueKind == JsonValueKind.True;
+}
+
+/// <summary>Uma fonte que o OBS aceita silenciar.</summary>
 /// <param name="Id">Identificador que sobrevive a renomeações. Só versões mais novas do OBS informam.</param>
-public sealed record ObsInput(string Name, string? Id, bool IsMuted, bool IsMicrophone = false);
+/// <param name="Option">O que separa o som dela. Nulo se ela não precisa disso.</param>
+/// <param name="HasSound">Falso se <paramref name="Option"/> está desligada: não há o que silenciar.</param>
+public sealed record ObsInput(
+    string Name, string? Id, bool IsMuted, ObsSound Sound = ObsSound.Media, ObsSoundOption? Option = null, bool HasSound = true);
 
 public enum ObsOutputPhase
 {
@@ -50,7 +93,7 @@ public sealed record ObsOutput(ObsOutputPhase Phase, bool IsReconnecting = false
 public sealed record ObsState(
     ObsStatus Status, IReadOnlyList<ObsScene> Scenes, string? ActiveScene, string? Collection = null, bool IsOnlyCollection = false)
 {
-    /// <summary>As entradas que têm som, com os microfones primeiro.</summary>
+    /// <summary>As fontes que o OBS aceita silenciar, com os microfones primeiro.</summary>
     public IReadOnlyList<ObsInput> Inputs { get; init; } = [];
 
     public ObsOutput Stream { get; init; } = ObsOutput.Stopped;

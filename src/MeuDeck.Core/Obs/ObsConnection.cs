@@ -33,6 +33,7 @@ internal sealed class ObsConnection : IAsyncDisposable
     private const int Hello = 0;
     private const int Identify = 1;
     private const int Identified = 2;
+    private const int Reidentify = 3;
     private const int Event = 5;
     private const int Request = 6;
     private const int RequestResponse = 7;
@@ -44,15 +45,19 @@ internal sealed class ObsConnection : IAsyncDisposable
     /// e de live e gravação.
     /// </summary>
     private const int Subscriptions = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3) | (1 << 4) | (1 << 6);
+    /// <summary>O volume de cada fonte no ar, vinte vezes por segundo.</summary>
+    private const int VolumeMeters = 1 << 16;
     private const int MaxMessageBytes = 4 * 1024 * 1024;
     private static readonly TimeSpan HandshakeTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(4);
 
     private readonly ClientWebSocket _socket = new();
     private readonly SemaphoreSlim _sending = new(1, 1);
+    private readonly SemaphoreSlim _listening = new(1, 1);
     private readonly ConcurrentDictionary<string, TaskCompletionSource<JsonElement>> _pending = new();
     private readonly Channel<ObsEvent> _events = Channel.CreateUnbounded<ObsEvent>();
     private Task _receiving = Task.CompletedTask;
+    private volatile Action<JsonElement>? _meter;
     private int _lastRequest;
 
     private ObsConnection()
@@ -114,6 +119,46 @@ internal sealed class ObsConnection : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Escuta uma fonte pelo medidor de volume do OBS. Fora daqui, ele fica desligado: são avisos demais para o dia todo.
+    /// </summary>
+    /// <returns>
+    /// Se veio algum som dela; o silêncio de um microfone quieto também conta. Nulo se ela não está no ar: o OBS só
+    /// mede o que está.
+    /// </returns>
+    /// <exception cref="WebSocketException">A conexão caiu.</exception>
+    public async Task<bool?> ListenAsync(string input, TimeSpan time, CancellationToken cancellation)
+    {
+        await _listening.WaitAsync(cancellation);
+        try
+        {
+            bool? hasSound = null;
+            var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _meter = levels =>
+            {
+                var level = levels.GetProperty("inputs").EnumerateArray().FirstOrDefault(level => level.GetProperty("inputName").GetString() == input);
+                var isOnAir = level.ValueKind == JsonValueKind.Object;
+                hasSound = isOnAir ? level.GetProperty("inputLevelsMul").GetArrayLength() > 0 : null;
+                if (hasSound != false) answer.TrySetResult(); // o som ainda pode estar chegando
+            };
+            await SendAsync(Reidentify, new { eventSubscriptions = Subscriptions | VolumeMeters }, cancellation);
+            await Task.WhenAny(answer.Task, _receiving, Task.Delay(time, cancellation));
+            _meter = null;
+            await SendAsync(Reidentify, new { eventSubscriptions = Subscriptions }, CancellationToken.None);
+            return hasSound;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException
+            || (ex is OperationCanceledException && !cancellation.IsCancellationRequested))
+        {
+            throw new WebSocketException("A conexão com o OBS caiu.", ex);
+        }
+        finally
+        {
+            _meter = null;
+            _listening.Release();
+        }
+    }
+
     public async ValueTask DisposeAsync()
     {
         _socket.Abort();
@@ -154,7 +199,9 @@ internal sealed class ObsConnection : IAsyncDisposable
                 if (message.Operation == Event)
                 {
                     var data = message.Data.TryGetProperty("eventData", out var details) ? details : default;
-                    _events.Writer.TryWrite(new ObsEvent(message.Data.GetProperty("eventType").GetString()!, data));
+                    var type = message.Data.GetProperty("eventType").GetString()!;
+                    if (type == "InputVolumeMeters") _meter?.Invoke(data);
+                    else _events.Writer.TryWrite(new ObsEvent(type, data));
                 }
                 else if (message.Operation == RequestResponse
                     && _pending.TryGetValue(message.Data.GetProperty("requestId").GetString()!, out var reply))

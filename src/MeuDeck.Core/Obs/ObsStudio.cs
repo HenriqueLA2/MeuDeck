@@ -17,6 +17,9 @@ public sealed class ObsStudio(Func<ObsSettings> readSettings, TimeSpan retryDela
     /// <summary>Com a senha recusada, quantas esperas até insistir com a mesma.</summary>
     private const int DelaysAfterRefusal = 10;
 
+    /// <summary>Quanto escutar uma fonte. Uma placa de captura pode mandar o som em pedaços de meio segundo.</summary>
+    private static readonly TimeSpan ListenTime = TimeSpan.FromSeconds(0.8);
+
     /// <summary>O que é preciso ler de novo no OBS.</summary>
     [Flags]
     private enum News
@@ -89,6 +92,30 @@ public sealed class ObsStudio(Func<ObsSettings> readSettings, TimeSpan retryDela
     public Task SetMutedAsync(ObsInput input, bool isMuted, CancellationToken cancellation) =>
         RequestAsync("SetInputMute", new { inputName = input.Name, inputMuted = isMuted }, cancellation);
 
+    /// <summary>
+    /// Pergunta de novo se o som de uma fonte está separado. Até a versão 30.0, o OBS não avisa quando isso muda.
+    /// </summary>
+    /// <inheritdoc cref="SwitchSceneAsync" path="/exception"/>
+    public async Task<bool> HasSoundAsync(ObsInput input, CancellationToken cancellation) =>
+        input.Option is not { } option || option.IsOn(await RequestAsync("GetInputSettings", new { inputName = input.Name }, cancellation));
+
+    /// <summary>
+    /// Uma fonte está no ar sem mandar som nenhum, como uma webcam sem microfone. O OBS aceita silenciá-la como qualquer
+    /// outra: só escutando dá para saber.
+    /// </summary>
+    /// <returns>Falso também na dúvida, como com a fonte fora do ar.</returns>
+    public async Task<bool> IsSilentAsync(ObsInput input, CancellationToken cancellation)
+    {
+        try
+        {
+            return _connection is { } connection && await connection.ListenAsync(input.Name, ListenTime, cancellation) == false;
+        }
+        catch (WebSocketException)
+        {
+            return false;
+        }
+    }
+
     public async ValueTask DisposeAsync()
     {
         await _stop.CancelAsync();
@@ -96,10 +123,10 @@ public sealed class ObsStudio(Func<ObsSettings> readSettings, TimeSpan retryDela
         _stop.Dispose();
     }
 
-    private async Task RequestAsync(string type, object? data, CancellationToken cancellation)
+    private async Task<JsonElement> RequestAsync(string type, object? data, CancellationToken cancellation)
     {
         var connection = _connection ?? throw new WebSocketException("O OBS não está conectado.");
-        await connection.RequestAsync(type, data, cancellation);
+        return await connection.RequestAsync(type, data, cancellation);
     }
 
     private async Task RunAsync()
@@ -250,6 +277,10 @@ public sealed class ObsStudio(Func<ObsSettings> readSettings, TimeSpan retryDela
                 return News.Scenes;
             case "InputCreated" or "InputRemoved" or "InputNameChanged" or "InputMuteStateChanged":
                 return News.Inputs;
+            case "InputSettingsChanged":
+                // Há fontes que mudam a cada segundo, como um relógio. Só interessa a opção que separa o som.
+                var changed = State.Inputs.FirstOrDefault(input => input.Name == Text(item.Data, "inputName"));
+                return changed?.Option is { } option && option.IsOn(item.Data) != changed.HasSound ? News.Inputs : News.None;
             case "StreamStateChanged":
                 if (PhaseIn(item) is not { } streaming) return News.Stream;
                 Publish(State with { Stream = new ObsOutput(streaming) });
@@ -323,6 +354,7 @@ public sealed class ObsStudio(Func<ObsSettings> readSettings, TimeSpan retryDela
     {
         var special = await TryRequestAsync(connection, "GetSpecialInputs", null, cancellation);
         string[] microphones = [.. new[] { "mic1", "mic2", "mic3", "mic4" }.Select(slot => Text(special, slot)).OfType<string>()];
+        string[] desktops = [.. new[] { "desktop1", "desktop2" }.Select(slot => Text(special, slot)).OfType<string>()];
         var answer = await TryRequestAsync(connection, "GetInputList", null, cancellation);
         if (answer.ValueKind != JsonValueKind.Object || !answer.TryGetProperty("inputs", out var all)) return [];
 
@@ -332,11 +364,24 @@ public sealed class ObsStudio(Func<ObsSettings> readSettings, TimeSpan retryDela
             if (Text(input, "inputName") is not { } name) continue;
             var mute = await TryRequestAsync(connection, "GetInputMute", new { inputName = name }, cancellation);
             if (Flag(mute, "inputMuted") is not { } isMuted) continue; // não tem som, como uma imagem, ou acabou de ser apagada
-            var isMicrophone = microphones.Contains(name) || Text(input, "inputKind")?.EndsWith("input_capture") == true;
-            inputs.Add(new ObsInput(name, Text(input, "inputUuid"), isMuted, isMicrophone));
+            var kind = Text(input, "unversionedInputKind") ?? "";
+            var sound = microphones.Contains(name) ? ObsSound.Microphone : desktops.Contains(name) ? ObsSound.Desktop : SoundOf(kind);
+            var option = ObsSoundOption.Of(kind);
+            var hasSound = option is null
+                || option.IsOn(await TryRequestAsync(connection, "GetInputSettings", new { inputName = name }, cancellation));
+            inputs.Add(new ObsInput(name, Text(input, "inputUuid"), isMuted, sound, option, hasSound));
         }
-        return [.. inputs.OrderByDescending(input => input.IsMicrophone)];
+        return [.. inputs.OrderByDescending(input => input.Sound == ObsSound.Microphone)];
     }
+
+    private static ObsSound SoundOf(string kind) => kind switch
+    {
+        "game_capture" or "window_capture" or "wasapi_process_output_capture" => ObsSound.Program,
+        "browser_source" or "ffmpeg_source" or "vlc_source" => ObsSound.Media,
+        _ when kind.EndsWith("input_capture") => ObsSound.Microphone,
+        _ when kind.EndsWith("output_capture") => ObsSound.Media,
+        _ => ObsSound.Uncertain,
+    };
 
     private static async Task<ObsOutput> ReadOutputAsync(ObsConnection connection, string request, CancellationToken cancellation)
     {

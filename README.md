@@ -106,7 +106,7 @@ do ícone, ao lado do relógio, abra **Configurar OBS** e informe a porta e a se
 ### Live, gravação e microfone
 
 No **+** do painel, em **Controles do OBS**, há teclas para começar e encerrar a live, gravar e silenciar o microfone ou
-qualquer outro som do OBS.
+qualquer outra fonte com som.
 
 - **Segundo toque:** a live pede para começar e para encerrar; a gravação, só para encerrar. Assim, ninguém entra ou sai
   do ar sem querer.
@@ -114,6 +114,18 @@ qualquer outro som do OBS.
 - **Microfone:** com som, a tecla fica acesa. Mudo, ela apaga e avisa.
 
 A live vai para onde o OBS já estiver configurado. O MeuDeck não pede nem lê a sua chave de transmissão.
+
+### Silenciar só um jogo, uma janela ou um navegador
+
+De fábrica, o OBS junta o som do PC inteiro em **Áudio do desktop**. A captura de um jogo traz só a imagem, e silenciá-la
+não muda nada. Por isso, ela só aparece na lista do **+** depois que você separa o som dela, no OBS:
+
+1. Em **Fontes**, dê dois cliques na captura e marque **Captura de áudio (BETA)**, que existe a partir do OBS 30.1. Em um
+   **Navegador**, a opção é **Controlar áudio via OBS**.
+2. Para um jogo ou uma janela, silencie o **Áudio do desktop** no **Mixer de áudio**. Senão, o mesmo som entra por dois
+   caminhos, e fechar um não basta. Se você esquecer, o celular avisa.
+3. Com o **Áudio do desktop** mudo, os outros programas também saem da live. Para manter um deles, como o de uma conversa
+   por voz, adicione a fonte **Captura de áudio de aplicativo (BETA)** e escolha-o.
 
 ## Aplicativos
 
@@ -172,6 +184,7 @@ testes.
 | **Próxima** não troca o vídeo do YouTube | Ligue a reprodução automática do YouTube ou use uma lista: a tecla só leva o vídeo até o fim. |
 | As teclas de volume ficam apagadas | O programa precisa ter feito algum som. Toque algo e espere alguns segundos. |
 | A live não começa | O celular diz o que houve, e o aviso do OBS fica na tela do PC. Confira nele o site e a chave de transmissão. |
+| A tecla de silenciar um jogo ou uma janela fica apagada, ou não está na lista | O som ainda não está separado no OBS. [Veja como fazer](#silenciar-só-um-jogo-uma-janela-ou-um-navegador). |
 | As cenas do OBS não aparecem | Veja a parte **OBS Studio** na janela do MeuDeck: ela diz o que falta. |
 | Uma cena do OBS fica apagada | O OBS está fechado, ou a cena é de outra coleção de cenas. Se ela não existe mais em nenhuma, exclua a tecla pelo celular. |
 | Excluí uma tecla e quero de volta | Toque em **Desfazer** logo em seguida. Depois disso, volte a uma das **Cópias de segurança**, ou crie outra com a mesma ação. |

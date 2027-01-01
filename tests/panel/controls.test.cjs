@@ -147,4 +147,34 @@ describe('música, live e microfone no celular', { concurrency: false }, () => {
     await page.waitForSelector('.deck[data-light="off"]');
     assert.equal(await page.isVisible('.sign'), false);
   });
+
+  it('só oferece silenciar o que tem som no OBS, e diz o que falta marcar', async () => {
+    await openObs();
+    const game = '.offer:has-text("Silenciar Captura de jogo")';
+    const hint = '.group .hint:has-text("Falta alguma fonte?")';
+    await page.tap('[aria-label="Ajustes"]');
+    await page.tap('text=Editar o painel');
+    await page.tap('.grid .add');
+    await page.waitForSelector('.offer:has-text("Silenciar Mic/Aux")');
+    assert.equal(await page.locator(game).count(), 0);
+    assert.match(await page.textContent(hint), /marque Captura de áudio ou Controlar áudio via OBS\.$/);
+    await page.tap('.sheet [aria-label="Fechar"]');
+
+    await pc.command('obs-separate', 'obs-separated');
+    await page.tap('.grid .add');
+    await page.tap(game);
+    await page.waitForSelector('.sheet .hint:has-text("também sai por")');
+    await page.tap('text=Criar tecla');
+    await page.tap('text=Concluir');
+    await page.waitForSelector(`${key('Captura de jogo')}[data-open="true"]`);
+    await page.tap(key('Captura de jogo'));
+    await page.waitForSelector('.toast[data-visible][data-kind="info"]:has-text("ainda traz o do PC inteiro")');
+    await page.waitForTimeout(4500); // um aviso comum já teria saído, e este ainda está sendo lido
+    assert.match(await toast(), /ainda traz/);
+
+    await pc.command('obs-join', 'obs-joined');
+    await page.waitForSelector(`${key('Captura de jogo')}[data-idle]`);
+    await page.tap(key('Captura de jogo'));
+    await page.waitForSelector('.toast[data-visible][data-kind="error"]:has-text("marque Captura de áudio")');
+  });
 });

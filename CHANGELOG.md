@@ -2,6 +2,20 @@
 
 O que está escrito aqui para cada versão aparece na página dela em [Releases](https://github.com/HenriqueLA2/MeuDeck/releases). Cada parágrafo fica em uma linha só, porque lá as quebras de linha aparecem.
 
+## 1.3.1
+
+Silenciar a captura de um jogo, de uma janela ou de um navegador agora funciona, ou diz o que falta. Esta versão também traz [tudo o que chegou na 1.3.0](https://github.com/HenriqueLA2/MeuDeck/blob/main/CHANGELOG.md#130): live, microfone, volume e os modos Spotify e YouTube.
+
+- **Só o que funciona na lista:** o OBS aceita silenciar essas fontes mesmo quando o som delas não passa por ali. A tecla era oferecida, parecia funcionar e não mudava nada. Agora o **+** só mostra o que tem som separado e diz qual opção marcar no OBS para ter as outras.
+- **Teclas que você já tinha criado:** ficam apagadas, dizem o que falta quando você toca e acendem sozinhas assim que a opção é marcada.
+- **Áudio do desktop:** ao silenciar um jogo, o celular avisa se o som dele continua saindo por ali.
+- **Webcam sem microfone:** o celular avisa que não há o que silenciar.
+- **Avisos longos** ficam mais tempo na tela.
+
+O guia mostra o [passo a passo no OBS](https://github.com/HenriqueLA2/MeuDeck#silenciar-só-um-jogo-uma-janela-ou-um-navegador).
+
+**Para atualizar:** no ícone ao lado do relógio, clique em **Sair**, salve o `MeuDeck.exe` novo no lugar do antigo e abra. PIN, celulares e teclas continuam. **Para instalar** pela primeira vez, siga o [passo a passo](https://github.com/HenriqueLA2/MeuDeck#instalar).
+
 ## 1.3.0
 
 O celular agora cuida também da live, do microfone, do volume e do YouTube.

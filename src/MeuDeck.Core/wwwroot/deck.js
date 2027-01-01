@@ -6,6 +6,8 @@ import { Key } from './key.js';
 import { Pages } from './pages.js';
 
 const TOAST_TIME = 3500;
+/** Um aviso longo espera quem o lê. */
+const READING_TIME = 65;
 const UNDO_TIME = 7000;
 const HELP_AFTER = 12000;
 const MAX_HOLD_TIPS = 3;
@@ -270,7 +272,7 @@ export class Deck {
     this.#toast.replaceChildren(...[h('span', {}, text), button].filter(Boolean));
     this.#toast.dataset.kind = kind;
     this.#toast.setAttribute('data-visible', '');
-    this.#toastTimer = setTimeout(hide, action ? UNDO_TIME : TOAST_TIME);
+    this.#toastTimer = setTimeout(hide, action ? UNDO_TIME : Math.max(TOAST_TIME, text.length * READING_TIME));
   }
 
   /**
