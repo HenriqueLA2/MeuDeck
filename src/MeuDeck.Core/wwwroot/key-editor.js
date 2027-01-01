@@ -1,8 +1,10 @@
+import { tint } from './color.js';
 import { h } from './dom.js';
 import { LIBRARY } from './icon-library.js';
 import { icon } from './icons.js';
-import { Key, readableInk } from './key.js';
+import { Key } from './key.js';
 import { Sheet } from './sheet.js';
+import { createSwatches } from './swatches.js';
 import { theme } from './theme.js';
 
 const COLORS = [
@@ -76,6 +78,8 @@ export class KeyEditor {
       onkeydown: ({ key, target }) => { if (key === 'Enter') target.blur(); },
     });
     this.#refresh();
+    const stage = h('div', { class: 'preview stage', 'data-light': 'on' }, this.#preview.element);
+    theme.dress(stage);
     this.#sheet.show(draft.id ? 'Editar tecla' : 'Nova tecla', {
       back: draft.id ? null : () => this.#showActions(),
       actions: [
@@ -85,7 +89,7 @@ export class KeyEditor {
       ].filter(Boolean),
     },
     h('div', { class: 'workbench' },
-      h('div', { class: 'preview stage', 'data-light': 'on', 'data-theme': theme.current.id }, this.#preview.element),
+      stage,
       h('label', { class: 'field' }, h('span', {}, 'Nome'), name)),
     offer.note && h('p', { class: 'hint' }, offer.note),
     choice('O que ela faz', `${offer.group}: ${offer.label}`, () => this.#showActions(() => this.#showForm())),
@@ -109,27 +113,12 @@ export class KeyEditor {
   }
 
   #createColors() {
-    const select = (color) => {
+    const swatches = createSwatches({ name: 'color', colors: COLORS, onChoose: (color) => {
       this.#draft.color = color;
       this.#refresh();
-    };
-    const swatches = COLORS.map(([color, label]) => tint(color, h('label', { class: 'swatch' },
-      h('input', { type: 'radio', name: 'color', 'aria-label': label, checked: color === this.#draft.color, onchange: () => select(color) }))));
-    const isCustom = !COLORS.some(([color]) => color === this.#draft.color);
-    const custom = h('label', { class: 'swatch custom' },
-      h('input', { type: 'radio', name: 'color', tabindex: -1, 'aria-hidden': 'true', checked: isCustom }),
-      h('input', {
-        type: 'color', 'aria-label': 'Outra cor', value: this.#draft.color,
-        oninput: ({ target }) => {
-          target.previousElementSibling.checked = true;
-          custom.toggleAttribute('data-chosen', true);
-          tint(target.value, custom);
-          select(target.value);
-        },
-      }));
-    custom.toggleAttribute('data-chosen', isCustom);
-    return h('div', { class: 'field', role: 'radiogroup', 'aria-labelledby': 'color-label' }, h('span', { id: 'color-label' }, 'Cor'),
-      h('div', { class: 'swatches' }, swatches, isCustom ? tint(this.#draft.color, custom) : custom));
+    } });
+    swatches.select(this.#draft.color);
+    return h('div', { class: 'field', role: 'radiogroup', 'aria-labelledby': 'color-label' }, h('span', { id: 'color-label' }, 'Cor'), swatches.element);
   }
 
   #createPlace() {
@@ -300,12 +289,6 @@ const choice = (title, text, onClick) =>
 /** Uma tecla pequena, acesa, para reconhecer a ação na lista. */
 const cap = ({ color, icon: shape }, image) =>
   tint(color, h('span', { class: 'mini' }, image ? h('img', { src: image, alt: '' }) : icon(shape)));
-
-function tint(color, element) {
-  element.style.setProperty('--color', color);
-  element.style.setProperty('--ink', readableInk(color));
-  return element;
-}
 
 /** Sem acentos nem maiúsculas, e com um espaço antes de cada palavra, para a busca achar pelo começo delas. */
 const searchable = (text) => ` ${text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()}`;

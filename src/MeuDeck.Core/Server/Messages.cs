@@ -23,6 +23,7 @@ internal static class ServerMessages
     {
         type = "layout",
         theme = config.Theme ?? PanelTheme.Default,
+        config.CustomTheme,
         pages = config.Pages.Select(page => new
         {
             page.Id,

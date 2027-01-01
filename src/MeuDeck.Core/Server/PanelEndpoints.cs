@@ -5,13 +5,14 @@ using MeuDeck.Core.Network;
 using MeuDeck.Core.Security;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 
 namespace MeuDeck.Core.Server;
 
 /// <summary>Rotas usadas pelo painel do celular.</summary>
 internal sealed class PanelEndpoints(
     string machineName, PanelFiles files, HostPolicy hosts, PairingService pairing, DeviceRegistry devices, PhoneRoutes routes,
-    CertificateManager certificates, Func<string, PanelImage?> findImage, DeckHub hub)
+    CertificateManager certificates, Func<string, PanelImage?> findImage, ThemePhoto photo, DeckHub hub)
 {
     /// <summary>O prefixo __Host- faz o navegador exigir HTTPS e prender o cookie a este endereço.</summary>
     public const string CookieName = "__Host-meudeck";
@@ -28,6 +29,7 @@ internal sealed class PanelEndpoints(
         app.MapPost("/api/pair", Pair);
         app.MapPost("/api/unpair", Unpair);
         app.MapGet("/api/images/{id}", GetImage);
+        app.MapPost("/api/photo", ReceivePhotoAsync);
         app.MapGet("/certificate", DownloadCertificate);
         app.Map("/ws", OpenSocketAsync);
         // O padrão explícito inclui caminhos com extensão, como /app.js.
@@ -118,6 +120,28 @@ internal sealed class PanelEndpoints(
 
         context.Response.Headers.CacheControl = "private, max-age=604800, immutable";
         return Results.Bytes(image.Content, image.ContentType);
+    }
+
+    /// <summary>
+    /// Recebe a foto do tema Personalizado. É o único envio grande que o celular pode fazer, e por isso tem o próprio
+    /// limite. Ela só passa a valer com um pedido de mudar o tema, que cita o identificador devolvido aqui.
+    /// </summary>
+    private async Task<IResult> ReceivePhotoAsync(HttpContext context, CancellationToken aborted)
+    {
+        if (Authenticate(context) is null) return Results.Unauthorized();
+        if (context.Request.ContentLength is not (> 0 and <= ThemePhoto.MaxBytes and var length))
+            return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
+        context.Features.GetRequiredFeature<IHttpMaxRequestBodySizeFeature>().MaxRequestBodySize = ThemePhoto.MaxBytes;
+        try
+        {
+            var content = new byte[length];
+            await context.Request.Body.ReadExactlyAsync(content, aborted);
+            return photo.Receive(content) is { } image ? Results.Json(new { id = image.Id }) : Results.BadRequest();
+        }
+        catch (Exception ex) when (ex is IOException or OperationCanceledException)
+        {
+            return Results.BadRequest(); // o celular saiu do Wi-Fi no meio do envio
+        }
     }
 
     /// <summary>

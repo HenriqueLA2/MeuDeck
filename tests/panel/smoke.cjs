@@ -40,14 +40,24 @@ const PLAY_KEY = '.key[aria-label^="Tocar"]';
 });
 
 async function chooseTheme(page) {
+  const photo = await page.screenshot();
   await page.tap('[aria-label="Ajustes"]');
   await page.tap('.row:has-text("Tema")');
   await page.tap('.theme:has-text("Fogueira")');
   await page.waitForSelector('.deck[data-theme="bonfire"]', { state: 'attached' });
-  await page.tap('.sheet [aria-label="Voltar"]');
-  await page.waitForSelector('.row:has-text("Tema"):has-text("Fogueira")');
-  await page.tap('.sheet [aria-label="Fechar"]');
   console.log('ok  o tema escolhido no celular muda o painel na hora');
+
+  await page.tap('.theme:has-text("Personalizado")');
+  await page.tap('.shape:has-text("Redondo")');
+  await page.setInputFiles('.photo-button input', { name: 'foto.png', mimeType: 'image/png', buffer: photo });
+  await page.waitForSelector('.photo-button:has-text("Trocar a foto")');
+  await page.waitForSelector('.deck[data-tone="photo"][data-shape="round"]', { state: 'attached' });
+  await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--photo').startsWith('url('));
+  await page.tap('.sheet [aria-label="Voltar"]');
+  await page.tap('.sheet [aria-label="Voltar"]');
+  await page.waitForSelector('.row:has-text("Tema"):has-text("Personalizado")');
+  await page.tap('.sheet [aria-label="Fechar"]');
+  console.log('ok  a pessoa monta o próprio tema, com uma foto do celular');
 }
 
 /** Conta com dois players de mentira abertos: Spotify.exe e, tocando por último, Navegador.exe. */

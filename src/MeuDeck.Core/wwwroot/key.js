@@ -1,4 +1,5 @@
 import { Clock } from './clock.js';
+import { luminanceOf, readableInk } from './color.js';
 import { h, loadImage, vibrate, vibrateError } from './dom.js';
 import { icon } from './icons.js';
 
@@ -124,18 +125,4 @@ export class Key {
     this.element.toggleAttribute('data-image', Boolean(path));
     this.element.style.setProperty('--image', path ? `url("${path}")` : 'none');
   }
-}
-
-/** Texto branco ou escuro: o que se ler melhor sobre a cor escolhida para a tecla. */
-export const readableInk = (color) => (1.05 / (luminanceOf(color) + 0.05) >= 3.6 ? '#ffffff' : '#0d0f12');
-
-/** Quão clara é uma cor, de 0 a 1, para os olhos. */
-function luminanceOf(color) {
-  const channels = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i.exec(color);
-  if (!channels) return 0;
-  const [r, g, b] = channels.slice(1).map((hex) => {
-    const value = parseInt(hex, 16) / 255;
-    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }

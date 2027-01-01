@@ -1,7 +1,7 @@
 import { h } from './dom.js';
 import { installation } from './install.js';
 import { Sheet, action } from './sheet.js';
-import { createGallery } from './theme-gallery.js';
+import { ThemeScreens } from './theme-screens.js';
 import { theme } from './theme.js';
 
 const AWAKE_TEXT = {
@@ -20,6 +20,7 @@ export class Settings {
   #onEdit;
   #onUnpaired;
   #sheet = new Sheet(() => this.#stopWatching());
+  #themes;
   #timer = null;
   #refresh = () => this.#showState();
   #awakeText = h('span');
@@ -31,6 +32,7 @@ export class Settings {
     this.#getDeck = getDeck;
     this.#onEdit = onEdit;
     this.#onUnpaired = onUnpaired;
+    this.#themes = new ThemeScreens(this.#sheet, connection, () => this.#showMain());
   }
 
   open() {
@@ -69,7 +71,7 @@ export class Settings {
           this.close();
           this.#onEdit();
         }),
-        action('Tema', theme.current.name, () => this.#showThemes()),
+        action('Tema', theme.current.name, () => this.#themes.showGallery()),
         toggle('Segurar para editar', 'Desligue para não abrir a edição sem querer, como no meio de uma live.',
           this.#getDeck().holdToEdit, (value) => { this.#getDeck().holdToEdit = value; }),
         !screen.installed && toggle('Tela cheia', 'Liga no primeiro toque em uma tecla.', screen.autoFullscreen,
@@ -80,23 +82,6 @@ export class Settings {
         action('Desconectar este celular', 'Para voltar, será preciso digitar o PIN.', () => this.#showUnpair(), 'danger'),
         h('p', { class: 'fine-print' }, h('a', { href: '/licenses.txt', target: '_blank' }, 'Licenças dos componentes'), ' e ',
           h('a', { href: '/dotnet-notices.txt', target: '_blank' }, 'avisos do .NET'))));
-  }
-
-  #showThemes() {
-    this.#sheet.show('Tema', { back: () => this.#showMain(), actions: [] },
-      createGallery((id) => this.#chooseTheme(id)),
-      h('p', { class: 'hint' }, 'Vale para todos os seus celulares. O Preto é o que gasta menos bateria.'));
-  }
-
-  /** Muda na hora. Se o PC não guardar, volta ao que era. */
-  async #chooseTheme(id) {
-    const before = theme.current.id;
-    theme.set(id);
-    const result = await this.#connection.edit({ kind: 'setTheme', theme: id });
-    if (result.ok) return;
-    theme.set(before);
-    this.#showThemes();
-    this.#sheet.fail(result.message);
   }
 
   #installRow() {

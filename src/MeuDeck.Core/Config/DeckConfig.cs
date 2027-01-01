@@ -8,8 +8,10 @@ namespace MeuDeck.Core.Config;
 /// O tema escolhido, ou nulo se a pessoa nunca escolheu um. Um nome que esta versão não conhece aparece como o padrão,
 /// em vez de impedir o painel de abrir.
 /// </param>
+/// <param name="CustomTheme">O tema que a pessoa montou, mesmo que não esteja em uso.</param>
 public sealed record DeckConfig(
-    int Version, IReadOnlyList<DeckPage> Pages, IReadOnlyList<string>? KnownScenes = null, string? Theme = null)
+    int Version, IReadOnlyList<DeckPage> Pages, IReadOnlyList<string>? KnownScenes = null, string? Theme = null,
+    CustomTheme? CustomTheme = null)
 {
     /// <summary>Aumenta quando o app ganha botões prontos ou muda o formato; ver <see cref="ConfigUpgrade"/>.</summary>
     public const int CurrentVersion = 5;

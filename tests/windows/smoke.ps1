@@ -257,7 +257,7 @@ try {
     $panel = Read-Data 'panel.json' | ConvertFrom-Json
     $page = $panel.pages[1]
     Assert ("$($page.name): $(@($page.buttons.name) -join ' ')" -eq 'Transmissão: Partida Início') 'o que foi feito no celular fica guardado no PC'
-    Assert ($panel.theme -eq 'bonfire') 'o tema também'
+    Assert ($panel.theme -eq 'custom' -and $panel.customTheme.shape -eq 'round' -and (Test-Path "$data/theme-photo")) 'o tema montado e a foto dele também'
     (Get-Process obs64).CloseMainWindow() | Out-Null
     Wait-Until { (Read-Log) -match 'OBS fechado' } 'o app perceber que o OBS fechou'
     Assert ((Read-Data 'panel.json') -match 'Partida') 'o app percebe quando o OBS fecha, e as teclas das cenas ficam'
@@ -347,6 +347,7 @@ try {
     Set-Apps @('Notepad') -Removing
     Assert (@(Get-ChildItem "$data/copies").Count -eq 1) 'o painel de antes de tirar um aplicativo fica guardado'
     Restart-App # agora ninguém mais lembra das teclas retiradas, só a cópia
+    Move-Item "$data/theme-photo" "$env:TEMP/theme-photo"
     $copies = 'Cópias de segurança'
     Invoke-InWindow $copies
     Wait-Until { Find-InWindow 'Cópias guardadas' $copies } 'a janela de cópias abrir'
@@ -359,6 +360,7 @@ try {
     Confirm-Question 'Restaurar'
     Wait-Until { (& $names (Read-Data 'panel.json')) -eq (& $names $before) } 'o painel voltar a ser o da cópia'
     Assert ((Read-Data 'apps.json') -match 'Notepad') 'restaurar uma cópia devolve as teclas e o aplicativo'
+    Assert ((Get-FileHash "$data/theme-photo").Hash -eq (Get-FileHash "$env:TEMP/theme-photo").Hash) 'e a foto do tema'
 
     $file = Join-Path $Output 'painel.meudeck'
     Invoke-InWindow 'Salvar em um arquivo' $copies

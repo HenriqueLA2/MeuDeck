@@ -1,5 +1,6 @@
 using MeuDeck.Core.Apps;
 using MeuDeck.Core.Config;
+using MeuDeck.Core.Images;
 using Microsoft.Extensions.Logging;
 
 namespace MeuDeck.Core.Copies;
@@ -22,14 +23,16 @@ public sealed class PanelCopies
     private readonly string _folder;
     private readonly ConfigStore _config;
     private readonly AllowedApps _apps;
+    private readonly ThemePhoto _photo;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly Lock _gate = new();
     private DateTimeOffset _keptAt = DateTimeOffset.MinValue;
 
-    public PanelCopies(string folder, ConfigStore config, AllowedApps apps, TimeProvider time, ILogger<PanelCopies> logger)
+    public PanelCopies(
+        string folder, ConfigStore config, AllowedApps apps, ThemePhoto photo, TimeProvider time, ILogger<PanelCopies> logger)
     {
-        (_folder, _config, _apps, _time, _logger) = (folder, config, apps, time, logger);
+        (_folder, _config, _apps, _photo, _time, _logger) = (folder, config, apps, photo, time, logger);
         config.Changing += (before, after) =>
         {
             if (Loses(before, after)) Keep(before);
@@ -67,8 +70,16 @@ public sealed class PanelCopies
     {
         lock (_gate) Write(_config.Current);
         _apps.Restore(copy.Apps);
-        // Uma cópia de antes dos temas não diz qual era: o de agora continua.
-        _config.Update(current => copy.Panel with { Theme = copy.Panel.Theme ?? current.Theme });
+        // Uma cópia de antes dos temas, ou de antes do Personalizado, não diz como ele era: o de agora continua.
+        var theme = copy.Panel.CustomTheme;
+        if (theme is not null)
+        {
+            var photo = copy.Photo is { } content ? _photo.Receive(content) : null;
+            if (photo is not null) _photo.Keep(photo.Id);
+            theme = theme with { Photo = photo?.Id };
+        }
+        _config.Update(current => copy.Panel with { Theme = copy.Panel.Theme ?? current.Theme, CustomTheme = theme ?? current.CustomTheme });
+        if (theme is { Photo: null }) _photo.Forget();
         _logger.LogInformation("Painel restaurado da cópia de {Data}.", copy.SavedAt);
     }
 
@@ -86,7 +97,8 @@ public sealed class PanelCopies
         return found == wanted.Count;
     }
 
-    private PanelCopy TakeCopy(DeckConfig panel) => PanelCopy.Create(_time.GetLocalNow(), panel, _apps.Copy());
+    private PanelCopy TakeCopy(DeckConfig panel) => PanelCopy.Create(
+        _time.GetLocalNow(), panel, _apps.Copy(), panel.CustomTheme?.Photo is { } photo ? _photo.Find(photo)?.Content : null);
 
     private void Keep(DeckConfig panel)
     {

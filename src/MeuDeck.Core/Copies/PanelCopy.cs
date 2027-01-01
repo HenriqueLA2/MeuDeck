@@ -10,7 +10,9 @@ public sealed record CopiedApp(string Id, string Name, string Target, byte[]? Ic
 /// Um painel guardado em arquivo: as páginas, as teclas e os aplicativos delas. PIN, celulares e redes ficam de
 /// fora, porque só valem neste PC, e quem recebesse o arquivo ganharia acesso a ele.
 /// </summary>
-public sealed record PanelCopy(int Version, DateTimeOffset SavedAt, DeckConfig Panel, IReadOnlyList<CopiedApp> Apps)
+/// <param name="Photo">A foto do tema Personalizado, se ele tem uma.</param>
+public sealed record PanelCopy(
+    int Version, DateTimeOffset SavedAt, DeckConfig Panel, IReadOnlyList<CopiedApp> Apps, byte[]? Photo = null)
 {
     public const string Extension = ".meudeck";
 
@@ -19,8 +21,8 @@ public sealed record PanelCopy(int Version, DateTimeOffset SavedAt, DeckConfig P
     private const long MaxBytes = 30 * 1024 * 1024;
     private const int MaxNameLength = 60;
 
-    public static PanelCopy Create(DateTimeOffset savedAt, DeckConfig panel, IReadOnlyList<CopiedApp> apps) =>
-        new(CurrentVersion, savedAt, panel, apps);
+    public static PanelCopy Create(DateTimeOffset savedAt, DeckConfig panel, IReadOnlyList<CopiedApp> apps, byte[]? photo = null) =>
+        new(CurrentVersion, savedAt, panel, apps, photo);
 
     /// <exception cref="DataFileException">Não é uma cópia que esta versão entenda. A mensagem é para a pessoa.</exception>
     public static PanelCopy Read(string path)
