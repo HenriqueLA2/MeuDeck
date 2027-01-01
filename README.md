@@ -7,7 +7,7 @@ aberto a um Stream Deck.
 **[Baixar o MeuDeck](https://github.com/HenriqueLA2/MeuDeck/releases/latest/download/MeuDeck.exe)** para Windows 11,
 ou ver [o que mudou em cada versão](https://github.com/HenriqueLA2/MeuDeck/releases).
 
-![O painel no celular: à esquerda, em uso; à direita, sendo organizado](docs/painel.webp)
+![O painel no celular: à esquerda, no meio de uma live; à direita, sendo organizado](docs/painel.webp)
 
 - **Spotify e YouTube:** tocar, pausar, avançar, voltar e volume, com a capa e o nome do que está tocando.
 - **OBS:** cenas, live, gravação e microfone, com sinal do que está no ar e há quanto tempo.

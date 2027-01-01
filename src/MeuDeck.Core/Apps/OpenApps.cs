@@ -13,6 +13,7 @@ public sealed class OpenApps(AllowedApps apps, IDesktopApps desktop, ILogger<Ope
 
     public bool IsOpen(string appId) => _ids.Contains(appId);
 
+    /// <summary>Uma falha mantém o que se sabia: é só um enfeite da tecla, e quem pediu pode ser um toque que deu certo.</summary>
     public void Refresh()
     {
         lock (_gate)
@@ -35,7 +36,6 @@ public sealed class OpenApps(AllowedApps apps, IDesktopApps desktop, ILogger<Ope
         }
         catch (Exception ex)
         {
-            // É só um enfeite da tecla: uma falha aqui não pode parar o acompanhamento nem encher o registro.
             if (_lastProblem != ex.Message) logger.LogWarning(ex, "Não foi possível ver quais aplicativos estão abertos.");
             _lastProblem = ex.Message;
             return _ids;

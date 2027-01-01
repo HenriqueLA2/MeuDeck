@@ -3,6 +3,7 @@ using MeuDeck.Core.Config;
 using MeuDeck.Core.Images;
 using MeuDeck.Core.Media;
 using MeuDeck.Core.Security;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace MeuDeck.Tests;
 
@@ -166,10 +167,20 @@ public sealed class MediaTests : IAsyncLifetime
 
     /// <summary>O volume muda no Windows sem ninguém avisar. Conferir custa pouco, mas só vale a pena com alguém olhando.</summary>
     [Fact]
-    public async Task So_confere_o_volume_com_um_celular_conectado()
+    public async Task So_confere_o_volume_com_um_celular_conectado_e_uma_falha_nao_para_as_proximas()
     {
         await Task.Delay(200, TestContext.Current.CancellationToken);
         Assert.Equal(0, _test.Media.Looks);
+
+        var checks = 0;
+        await using var watch = new Core.Server.PanelWatch(() => true, TimeSpan.FromMilliseconds(10), () =>
+        {
+            checks++;
+            throw new InvalidOperationException("O Windows não respondeu.");
+        }, NullLogger<Core.Server.PanelWatch>.Instance);
+        watch.Start();
+        for (var i = 0; i < 200 && checks < 3; i++) await Task.Delay(10, TestContext.Current.CancellationToken);
+        Assert.True(checks >= 3);
     }
 
     [Fact]

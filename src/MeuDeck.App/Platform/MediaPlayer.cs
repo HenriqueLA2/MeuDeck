@@ -22,6 +22,9 @@ internal sealed class MediaPlayer : IMediaPlayer, IDisposable
     private static readonly TimeSpan RetryTime = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan ReadTimeout = TimeSpan.FromSeconds(3);
 
+    /// <summary>Entre um vídeo e outro, o navegador some do Windows por um instante. As teclas não precisam piscar por isso.</summary>
+    private static readonly TimeSpan GapTime = TimeSpan.FromSeconds(2);
+
     /// <summary>Quanto antes do fim soltar o vídeo: perto o bastante para acabar logo, sem passar do ponto.</summary>
     private static readonly TimeSpan EndMargin = TimeSpan.FromSeconds(1);
 
@@ -45,6 +48,9 @@ internal sealed class MediaPlayer : IMediaPlayer, IDisposable
     /// <summary>Código do último programa controlado neste modo.</summary>
     private string? _app;
     private int _isOpening;
+    /// <summary>De que modo é <see cref="State"/>, que demora um pouco mais para mudar.</summary>
+    private MediaMode _stateMode;
+    private long? _goneAt;
     private string? _lastProblem;
     private volatile bool _disposed;
 
@@ -235,10 +241,23 @@ internal sealed class MediaPlayer : IMediaPlayer, IDisposable
         if (details != Details) _logger.LogInformation("Leitura da mídia do Windows; {Detalhes}.", details);
         Details = details;
 
+        if (chosen is null && State.IsOpen && _stateMode == mode)
+        {
+            _goneAt ??= Environment.TickCount64;
+            var left = _goneAt.Value + (long)GapTime.TotalMilliseconds - Environment.TickCount64;
+            if (left > 0)
+            {
+                ReadAfter(TimeSpan.FromMilliseconds(left));
+                return;
+            }
+        }
+        _goneAt = null;
         var state = chosen is null
             ? MediaState.Closed with { IsOpening = mode == MediaMode.Spotify && Volatile.Read(ref _isOpening) == 1 }
             : await DescribeAsync(chosen, mode);
-        if (mode == _mode) Publish(state); // senão, o modo mudou no meio, e outra leitura já vem
+        if (mode != _mode) return; // o modo mudou no meio, e outra leitura já vem
+        _stateMode = mode;
+        Publish(state);
     }
 
     private async Task<MediaState> DescribeAsync(GlobalSystemMediaTransportControlsSession session, MediaMode mode)

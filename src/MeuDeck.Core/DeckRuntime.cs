@@ -126,7 +126,7 @@ public sealed class DeckRuntime : IAsyncDisposable
         {
             openApps.Refresh();
             Media.Refresh();
-        });
+        }, _loggers.CreateLogger<PanelWatch>());
         IReadOnlyList<IActionHandler> handlers =
         [
             // Também é a ordem em que o celular vê as ações ao montar uma tecla.

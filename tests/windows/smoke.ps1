@@ -394,6 +394,11 @@ try {
         node "$PSScriptRoot/../panel/media.cjs" "https://${address}:8443" $pin "$env:TEMP/chave.txt" $step
         Assert ($LASTEXITCODE -eq 0) "as teclas de mídia funcionam ($step)"
     }
+    # No Menu Iniciar, como fica depois de instalado. O Windows leva alguns segundos para mostrar um atalho novo.
+    $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut("$env:APPDATA/Microsoft/Windows/Start Menu/Programs/Spotify.lnk")
+    $shortcut.TargetPath = (Resolve-Path "$Players/Spotify.exe").Path
+    $shortcut.Arguments = "`"$Output/Spotify.txt`" --calado"
+    $shortcut.Save()
     $edge = "${env:ProgramFiles(x86)}/Microsoft/Edge/Application/msedge.exe"
     Start-Process $edge -ArgumentList "--user-data-dir=`"$env:TEMP/perfil-video`"", '--no-first-run', '--no-default-browser-check',
         '--autoplay-policy=no-user-gesture-required', "`"file:///$($PSScriptRoot -replace '\\', '/')/video.html`""
@@ -408,11 +413,8 @@ try {
     Get-Process Spotify | Stop-Process
     Wait-Until { (Read-Log) -match 'Modo Spotify: player não encontrado' } 'o app perceber que o Spotify fechou'
     Assert $true 'o app percebe quando o Spotify fecha'
-    # No Menu Iniciar, como fica depois de instalado.
-    $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut("$env:APPDATA/Microsoft/Windows/Start Menu/Programs/Spotify.lnk")
-    $shortcut.TargetPath = (Resolve-Path "$Players/Spotify.exe").Path
-    $shortcut.Arguments = "`"$Output/Spotify.txt`" --calado"
-    $shortcut.Save()
+    $installed = (New-Object -ComObject Shell.Application).NameSpace('shell:AppsFolder')
+    Wait-Until { $installed.Items() | Where-Object Name -eq 'Spotify' } 'o Windows pôr o Spotify no Menu Iniciar' 60
     Remove-Item "$Output/Spotify.txt"
     Use-Media 'abrir'
     Assert (@(Get-Content "$Output/Spotify.txt")[0] -eq 'Teclado') 'o primeiro play vai direto para a janela do Spotify'

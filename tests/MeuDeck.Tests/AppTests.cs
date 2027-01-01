@@ -142,7 +142,7 @@ public sealed class AppTests : IAsyncDisposable
         apps.Choose([Browser, Chat]);
         var isWatched = false;
         var open = new OpenApps(apps, desktop, NullLogger<OpenApps>.Instance);
-        await using var watch = new PanelWatch(() => isWatched, TimeSpan.FromMilliseconds(20), open.Refresh);
+        await using var watch = new PanelWatch(() => isWatched, TimeSpan.FromMilliseconds(20), open.Refresh, NullLogger<PanelWatch>.Instance);
         var changes = 0;
         open.Changed += () => changes++;
         await desktop.OpenAsync(apps.All[0], CancellationToken.None);

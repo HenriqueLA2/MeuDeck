@@ -149,9 +149,12 @@ public sealed class ObsControlTests : IAsyncLifetime
         Assert.True(_obs.IsMuted(Microphone));
         await UntilAsync(() => StateOf(key).Open == false);
         Assert.Equal(("Microfone (mudo)", "mic-off"), (StateOf(key).Name, StateOf(key).Icon));
-
-        await _obs.MuteAsync(Microphone, isMuted: false); // alguém clicou no OBS
+        Assert.True((await PressAsync(key)).Ok);
+        Assert.False(_obs.IsMuted(Microphone));
         await UntilAsync(() => StateOf(key).Open == true);
+
+        await _obs.MuteAsync(Microphone, isMuted: true); // alguém clicou no OBS
+        await UntilAsync(() => StateOf(key).Open == false);
     }
 
     [Fact]
