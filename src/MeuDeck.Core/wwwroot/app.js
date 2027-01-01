@@ -117,7 +117,7 @@ connection.addEventListener('state', () => {
   inviteToTrust();
 });
 connection.addEventListener('unpaired', ({ detail }) => showPin(detail));
-connection.addEventListener('theme', ({ detail }) => theme.set(detail.theme, detail.customTheme));
+connection.addEventListener('theme', ({ detail }) => theme.receive(detail.theme, detail.customTheme));
 connection.addEventListener('layout', ({ detail }) => {
   storage.set('layout', detail);
   deck.setLayout(detail);

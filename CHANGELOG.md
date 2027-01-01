@@ -9,6 +9,7 @@ Agora dá para montar o próprio tema.
 - **Personalizado:** nos **Ajustes** do painel, em **Tema**, escolha uma cor ou uma foto do celular para o fundo, e teclas quadradas, arredondadas ou redondas. Muda na hora, em todos os celulares.
 - **Sempre dá para ler:** os textos se ajustam ao fundo escolhido, seja ele claro, escuro ou uma foto cheia de detalhes.
 - **A foto é só sua:** ela fica no seu PC e nos seus celulares. Antes de sair do celular, é reduzida e perde os dados da câmera, como o lugar em que foi tirada.
+- **Sem piscar:** tocar em vários temas seguidos não mostra mais o anterior por um instante.
 
 O seu tema continua guardado quando você usa um dos prontos, e vai nas **Cópias de segurança**, com a foto. Se você voltar para a 1.4.0, as teclas continuam, e o painel aparece no Preto.
 

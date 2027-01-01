@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { after, afterEach, before, beforeEach, describe, it } = require('node:test');
 const { MIN_CONTRAST, assertKeysReadable, measureGrounds } = require('./contrast.cjs');
-const { Pc, lights, launch, openPhone, pair, until } = require('./phone.cjs');
+const { CAN_FREEZE, Pc, lights, launch, openPhone, pair, until } = require('./phone.cjs');
 
 describe('tema que a pessoa monta', { concurrency: false }, () => {
   let browser, pc, phone, page;
@@ -69,6 +69,26 @@ describe('tema que a pessoa monta', { concurrency: false }, () => {
     await other.page.tap('.key[aria-label="Editar Testar conexão"]');
     await other.page.waitForSelector('.preview[data-tone="light"][data-shape="round"]');
     await other.context.close();
+  });
+
+  /** O PC grava no disco antes de responder. Até lá, o que ele ainda diz é de antes do último toque. */
+  it('com o PC lento, toques seguidos não fazem o painel voltar atrás', { skip: !CAN_FREEZE }, async () => {
+    await openEditor();
+    await until(() => saved().theme === 'custom', 'o tema no PC');
+    await page.evaluate(() => {
+      const { documentElement: root } = document;
+      window.seen = [];
+      new MutationObserver(() => {
+        const color = root.style.getPropertyValue('--custom');
+        if (color !== window.seen.at(-1)) window.seen.push(color);
+      }).observe(root, { attributes: true });
+    });
+    pc.freeze();
+    for (const name of ['Uva', 'Menta', 'Vinho']) await page.tap(swatch(name));
+    pc.unfreeze();
+    await until(() => saved().customTheme.color === '#451527', 'o PC guardar a última');
+    await page.waitForTimeout(300);
+    assert.deepEqual(await page.evaluate(() => window.seen), ['#2c1548', '#c9e8d2', '#451527']);
   });
 
   it('uma cor de fora da lista também vale', async () => {
