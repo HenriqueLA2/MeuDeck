@@ -239,7 +239,7 @@ npm test
 | --- | --- |
 | `src/MeuDeck.Core` | Servidor HTTPS, segurança, configuração e o painel em `wwwroot`. Roda em qualquer sistema. |
 | `src/MeuDeck.App` | O que só existe no Windows: bandeja, janelas, firewall, início com o sistema, abertura de aplicativos e criptografia da conta. |
-| `tests` | Testes automáticos. O `windows/smoke.ps1` testa o `.exe` em um Windows de verdade, com um OBS de verdade e um player de mentira no lugar do Spotify. |
+| `tests` | Testes automáticos. O `windows/smoke.ps1` testa o `.exe` em um Windows de verdade, com o OBS e o Edge de verdade. No lugar do Spotify, do YouTube e do site de lives, há imitações. |
 
 Para publicar uma versão, mude o número em `Directory.Build.props`, descreva o que mudou em `CHANGELOG.md` e, no
 GitHub, abra **Actions**, **Testes**, **Run workflow** e marque a opção de publicar. Depois de passar em todos os

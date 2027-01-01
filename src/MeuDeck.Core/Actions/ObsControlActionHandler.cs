@@ -29,9 +29,9 @@ public sealed class ObsControlActionHandler(ObsStudio obs, ILogger<ObsControlAct
         };
 
     public override ActionGroup Offers => new(
-        "Controles do OBS", [Stream, Recording, .. Obs.State.Inputs.Select(CreateOffer)], Obs.State.Status switch
+        "Controles do OBS", [Stream, Recording, .. Obs.State.Inputs.Where(input => input.HasSound).Select(CreateOffer)], Obs.State.Status switch
         {
-            ObsStatus.Connected => null,
+            ObsStatus.Connected => ExplainMissing(Obs.State.Inputs),
             ObsStatus.Closed => "Abra o OBS no PC para escolher um microfone.",
             _ => Explain(Obs.State.Status),
         });
@@ -57,7 +57,17 @@ public sealed class ObsControlActionHandler(ObsStudio obs, ILogger<ObsControlAct
     private async Task<ActionResult> ToggleAsync(ObsMuteAction action, ObsState state, CancellationToken cancellation)
     {
         if (state.Find(action) is not { } input) return Refuse($"\"{action.Input}\" não está no OBS agora.");
+        if (!input.HasSound && !await Obs.HasSoundAsync(input, cancellation))
+            return Refuse($"O som de \"{input.Name}\" não está separado no OBS. Nas propriedades dela, marque {input.Option!.Label}.");
+
         await Obs.SetMutedAsync(input, !input.IsMuted, cancellation);
+        if (input.IsMuted) return new ActionResult(true);
+
+        // Quem silencia conta com o silêncio. Se ele não veio, é melhor saber agora que no meio da live.
+        if (FindDesktopWith(input) is { } desktop)
+            return new ActionResult(true, $"\"{input.Name}\" ficou sem som, mas \"{desktop.Name}\" ainda traz o do PC inteiro.");
+        if (input.Sound == ObsSound.Uncertain && await Obs.IsSilentAsync(input, cancellation))
+            return new ActionResult(true, $"\"{input.Name}\" não manda som para o OBS: não há o que silenciar.");
         return new ActionResult(true);
     }
 
@@ -131,7 +141,7 @@ public sealed class ObsControlActionHandler(ObsStudio obs, ILogger<ObsControlAct
     /// <summary>Com som, a tecla fica acesa. Sem som, apaga e diz que está mudo: falar sozinho em uma live é um clássico.</summary>
     private static ButtonState DescribeInput(DeckButton button, ObsInput? input) => input switch
     {
-        null => new ButtonState { Available = false },
+        null or { HasSound: false } => new ButtonState { Available = false },
         { IsMuted: false } => new ButtonState { Open = true },
         _ => new ButtonState
         {
@@ -145,11 +155,34 @@ public sealed class ObsControlActionHandler(ObsStudio obs, ILogger<ObsControlAct
     private ActionOffer CreateOffer(ObsInput input) =>
         new($"obs-mute:{input.Id ?? input.Name}", new ObsMuteAction(input.Name, input.Id),
             // "Mic/Aux", o nome que o OBS dá, diz pouco em uma tecla.
-            input.IsMicrophone && Obs.State.Inputs.Count(other => other.IsMicrophone) <= 1 ? "Microfone" : input.Name,
-            input.IsMicrophone ? MicrophoneIcon : SoundIcon, input.IsMicrophone ? "#1c9cf0" : "#48515e")
+            IsMicrophone(input) && Obs.State.Inputs.Count(IsMicrophone) <= 1 ? "Microfone" : input.Name,
+            IsMicrophone(input) ? MicrophoneIcon : SoundIcon, IsMicrophone(input) ? "#1c9cf0" : "#48515e")
         {
             Label = $"Silenciar {input.Name}",
+            Note = input switch
+            {
+                { HasSound: false, Option: { } option } =>
+                    $"O som desta fonte não está separado no OBS. Para a tecla funcionar, marque {option.Label} nas propriedades dela.",
+                _ when FindDesktopWith(input) is { } desktop =>
+                    $"O mesmo som também sai por \"{desktop.Name}\", que traz o do PC inteiro. Para a tecla bastar, deixe-o mudo no OBS.",
+                { Sound: ObsSound.Uncertain } => "Só faz diferença se esta fonte mandar som para o OBS. Uma webcam sem microfone não manda.",
+                _ => null,
+            },
         };
+
+    /// <summary>O "Áudio do desktop", se ele está ligado e também traz o som desta fonte.</summary>
+    private ObsInput? FindDesktopWith(ObsInput input) => input.Sound != ObsSound.Program ? null
+        : Obs.State.Inputs.FirstOrDefault(other => other is { Sound: ObsSound.Desktop, IsMuted: false });
+
+    /// <summary>Por que uma fonte do OBS não está na lista, e como fazê-la aparecer.</summary>
+    private static string? ExplainMissing(IReadOnlyList<ObsInput> inputs)
+    {
+        var options = inputs.Where(input => !input.HasSound).Select(input => input.Option!.Label).Distinct().ToArray();
+        return options.Length == 0 ? null
+            : $"Falta alguma fonte? O som dela não está separado no OBS. Nas propriedades dela, marque {string.Join(" ou ", options)}.";
+    }
+
+    private static bool IsMicrophone(ObsInput input) => input.Sound == ObsSound.Microphone;
 
     private static ObsInput Unknown(ObsMuteAction action) => new(action.Input, action.InputId, IsMuted: false);
 }

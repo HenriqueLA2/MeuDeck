@@ -11,6 +11,10 @@ namespace MeuDeck.Tests;
 public sealed class ObsControlTests : IAsyncLifetime
 {
     private const string Microphone = "Mic/Aux";
+    private const string Desktop = "Áudio do desktop";
+    private const string Game = "Captura de jogo";
+    private const string Alerts = "Alertas";
+    private const string Webcam = "Webcam";
 
     private readonly FakeObs _obs = new();
     private readonly TestRuntime _test = new();
@@ -161,13 +165,133 @@ public sealed class ObsControlTests : IAsyncLifetime
     public async Task So_oferece_o_que_tem_som_com_o_microfone_primeiro()
     {
         Assert.Equal(
-            ["Começar ou encerrar a live", "Começar ou encerrar a gravação", "Silenciar Mic/Aux", "Silenciar Áudio do desktop"],
+            ["Começar ou encerrar a live", "Começar ou encerrar a gravação", "Silenciar Mic/Aux", "Silenciar Áudio do desktop", "Silenciar Webcam"],
             Offers().Select(offer => offer.Label));
 
         await _obs.CloseAsync();
         await UntilAsync(() => Studio.State.Status == ObsStatus.Closed);
         Assert.Equal(2, Offers().Count);
-        Assert.Contains("Abra o OBS", _test.Runtime.Editor.Catalog.Groups.Single(group => group.Name == "Controles do OBS").Note);
+        Assert.Contains("Abra o OBS", Group.Note);
+    }
+
+    /// <summary>
+    /// O OBS aceita silenciar estas fontes e responde que deu certo. Mas, de fábrica, o som de um jogo passa pelo "Áudio
+    /// do desktop", e o de um navegador nem passa pelo OBS.
+    /// </summary>
+    [Fact]
+    public async Task Fonte_sem_som_separado_nao_e_oferecida_e_a_lista_diz_o_que_marcar()
+    {
+        Assert.DoesNotContain(Offers(), offer => offer.Label.Contains(Game) || offer.Label.Contains(Alerts));
+        Assert.EndsWith("marque Captura de áudio ou Controlar áudio via OBS.", Group.Note);
+
+        await SeparateAsync(Game, "capture_audio");
+        Assert.EndsWith("marque Controlar áudio via OBS.", Group.Note);
+        await SeparateAsync(Alerts, "reroute_audio");
+        Assert.Null(Group.Note);
+    }
+
+    [Fact]
+    public async Task Tecla_de_uma_fonte_sem_som_explica_e_acende_quando_a_opcao_e_marcada()
+    {
+        var key = Create((await SeparateAsync(Game, "capture_audio")).Key);
+        Assert.Equal(new ButtonState { Open = true }, StateOf(key));
+
+        await _obs.ChangeSettingAsync(Game, "capture_audio", false);
+        await UntilAsync(() => StateOf(key) == new ButtonState { Available = false });
+        var result = await PressAsync(key);
+        Assert.Equal(
+            (false, "O som de \"Captura de jogo\" não está separado no OBS. Nas propriedades dela, marque Captura de áudio."),
+            (result.Ok, result.Message));
+        Assert.False(_obs.IsMuted(Game));
+        Assert.Contains("marque Captura de áudio", Describe(key).Note);
+
+        await _obs.ChangeSettingAsync(Game, "capture_audio", true);
+        await UntilAsync(() => StateOf(key).Open == true);
+    }
+
+    [Fact]
+    public async Task Versao_antiga_que_nao_avisa_a_mudanca_e_perguntada_no_toque()
+    {
+        var key = Create((await SeparateAsync(Alerts, "reroute_audio")).Key);
+        await _obs.ChangeSettingAsync(Alerts, "reroute_audio", false);
+        await UntilAsync(() => StateOf(key).Available == false);
+
+        _obs.ReportsSettings = false;
+        await _obs.ChangeSettingAsync(Alerts, "reroute_audio", true);
+        var result = await PressAsync(key);
+        Assert.Equal((true, null), (result.Ok, result.Message));
+        Assert.True(_obs.IsMuted(Alerts));
+        await UntilAsync(() => StateOf(key).Open == false);
+    }
+
+    [Fact]
+    public async Task Silenciar_um_jogo_avisa_se_o_audio_do_desktop_continua()
+    {
+        var offer = await SeparateAsync(Game, "capture_audio");
+        Assert.Contains("também sai por \"Áudio do desktop\"", offer.Note);
+        var key = Create(offer.Key);
+        var result = await PressAsync(key);
+        Assert.Equal(
+            (true, "\"Captura de jogo\" ficou sem som, mas \"Áudio do desktop\" ainda traz o do PC inteiro."), (result.Ok, result.Message));
+        Assert.True(_obs.IsMuted(Game));
+        await UntilAsync(() => StateOf(key).Open == false);
+        Assert.Null((await PressAsync(key)).Message); // voltar a ter som não pede explicação
+        await UntilAsync(() => StateOf(key).Open == true);
+
+        await _obs.MuteAsync(Desktop, isMuted: true);
+        await UntilAsync(() => Describe(key).Note is null);
+        Assert.Null((await PressAsync(key)).Message);
+        Assert.True(_obs.IsMuted(Game));
+    }
+
+    /// <summary>Nada nas configurações de uma webcam diz se ela tem microfone: só escutando.</summary>
+    [Fact]
+    public async Task Webcam_sem_microfone_e_percebida_ao_silenciar()
+    {
+        var offer = Offers().Single(candidate => candidate.Label == "Silenciar Webcam");
+        Assert.Contains("sem microfone", offer.Note);
+        var key = Create(offer.Key);
+
+        // Dois celulares ao mesmo tempo também recebem a resposta certa.
+        foreach (var result in await Task.WhenAll(PressAsync(key), PressAsync(key)))
+            Assert.Equal((true, "\"Webcam\" não manda som para o OBS: não há o que silenciar."), (result.Ok, result.Message));
+        await UntilAsync(() => !_obs.IsMeasuring);
+
+        _obs.WebcamHasMicrophone = true;
+        Assert.Null(await MuteAgainAsync());
+        _obs.WebcamHasMicrophone = false;
+        _obs.OffAir.Add(Webcam); // fora do ar, não dá para saber
+        Assert.Null(await MuteAgainAsync());
+        await UntilAsync(() => !_obs.IsMeasuring);
+
+        async Task<string?> MuteAgainAsync()
+        {
+            await UntilAsync(() => StateOf(key).Open == false);
+            Assert.Null((await PressAsync(key)).Message);
+            await UntilAsync(() => StateOf(key).Open == true);
+            return (await PressAsync(key)).Message;
+        }
+    }
+
+    [Fact]
+    public async Task Obs_que_fecha_enquanto_a_webcam_e_escutada_nao_vira_erro()
+    {
+        var key = Create(Offers().Single(candidate => candidate.Label == "Silenciar Webcam").Key);
+        var pressing = PressAsync(key);
+        await UntilAsync(() => _obs.IsMeasuring);
+        await _obs.CloseAsync();
+        Assert.Equal((true, null), ((await pressing).Ok, (await pressing).Message));
+    }
+
+    /// <summary>Um relógio ou um placar muda a cada segundo, durante a live inteira.</summary>
+    [Fact]
+    public async Task Mudanca_que_nao_tem_a_ver_com_o_som_nao_faz_perguntar_tudo_de_novo()
+    {
+        var before = _obs.InputReadings;
+        for (var i = 0; i < 20; i++) await _obs.ChangeSettingAsync(Alerts, "url", $"https://exemplo.com/{i}");
+        await _obs.ChangeSettingAsync("Logotipo", "file", "logotipo.png");
+        await SeparateAsync(Game, "capture_audio");
+        Assert.Equal(before + 1, _obs.InputReadings);
     }
 
     [Theory]
@@ -212,8 +336,20 @@ public sealed class ObsControlTests : IAsyncLifetime
         Assert.Equal((false, "O OBS não aceitou. Tente de novo."), (result.Ok, result.Message));
     }
 
-    private IReadOnlyList<ActionOffer> Offers() =>
-        _test.Runtime.Editor.Catalog.Groups.Single(group => group.Name == "Controles do OBS").Offers;
+    private ActionGroup Group => _test.Runtime.Editor.Catalog.Groups.Single(group => group.Name == "Controles do OBS");
+
+    private IReadOnlyList<ActionOffer> Offers() => Group.Offers;
+
+    private ActionOffer Describe(string button) => _test.Runtime.Editor.Catalog.Describe(
+        _test.Runtime.Config.Current.Pages.SelectMany(page => page.Buttons).Single(candidate => candidate.Id == button).Action)!;
+
+    /// <summary>Marca no OBS a opção que separa o som de uma fonte, e espera a lista oferecê-la.</summary>
+    private async Task<ActionOffer> SeparateAsync(string input, string option)
+    {
+        await _obs.ChangeSettingAsync(input, option, true);
+        await UntilAsync(() => Offers().Any(offer => offer.Label == $"Silenciar {input}"));
+        return Offers().Single(offer => offer.Label == $"Silenciar {input}");
+    }
 
     private ButtonState StateOf(string button) => _test.Runtime.Live.Buttons[button];
 

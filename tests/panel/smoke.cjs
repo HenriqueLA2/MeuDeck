@@ -21,6 +21,7 @@ const PLAY_KEY = '.key[aria-label^="Tocar"]';
     await controlSpotify(page);
     await controlObs(page, obsPassword);
     await controlLive(page, obsPassword);
+    await controlSounds(page, obsPassword);
     await editDeck(page);
     assert.deepEqual(errors, []);
   } finally {
@@ -166,6 +167,62 @@ async function controlLive(page, password) {
     site.kill();
     obs.close();
   }
+}
+
+/** Fontes que o OBS aceita silenciar mesmo sem som nenhum. Só com as de verdade dá para saber o que ele responde. */
+async function controlSounds(page, password) {
+  const obs = await ObsClient.connect(password);
+  const sources = { 'Captura de jogo': 'game_capture', 'Captura de janela': 'window_capture', Alertas: 'browser_source', Webcam: 'dshow_input' };
+  const { currentProgramSceneName: sceneName } = await obs.request('GetCurrentProgramScene');
+  const isMuted = async (inputName) => (await obs.request('GetInputMute', { inputName })).inputMuted;
+  const set = (inputName, inputSettings) => obs.request('SetInputSettings', { inputName, inputSettings });
+  const key = (name, state = '') => `.key[aria-label^="${name}"]${state}`;
+  const offer = (name) => `.offer:has-text("Silenciar ${name}")`;
+  const openListWith = (name) => until(async () => {
+    await page.tap('.grid .add');
+    await page.waitForSelector('.offer');
+    if (await page.locator(offer(name)).count()) return true;
+    await page.tap('.sheet [aria-label="Fechar"]');
+    return false;
+  }, `a lista oferecer "${name}"`);
+  const create = async (name) => {
+    await page.tap(offer(name));
+    await page.tap('text=Criar tecla');
+    await page.waitForSelector('.sheet', { state: 'detached' });
+  };
+
+  for (const [inputName, inputKind] of Object.entries(sources)) await obs.request('CreateInput', { sceneName, inputName, inputKind });
+  for (const name of Object.keys(sources)) assert.equal(await isMuted(name), false, `o OBS aceita silenciar "${name}"`);
+  await page.tap('[aria-label="Ajustes"]');
+  await page.tap('text=Editar o painel');
+  await openListWith('Webcam');
+  for (const name of ['Captura de jogo', 'Captura de janela', 'Alertas']) assert.equal(await page.locator(offer(name)).count(), 0, name);
+  assert.match(await page.textContent('.hint:has-text("Falta alguma fonte?")'), /Captura de áudio ou Controlar áudio via OBS/);
+  await create('Webcam');
+  console.log('ok  o que não tem som no OBS não é oferecido, e a lista diz o que marcar lá');
+
+  for (const name of ['Captura de jogo', 'Captura de janela']) await set(name, { capture_audio: true });
+  await set('Alertas', { reroute_audio: true });
+  for (const name of ['Captura de jogo', 'Alertas', 'Captura de janela']) {
+    await openListWith(name);
+    if (name !== 'Captura de janela') await page.tap('.sheet [aria-label="Fechar"]');
+  }
+  await create('Captura de janela');
+  await page.tap('text=Concluir');
+  await page.tap(key('Captura de janela', '[data-open="true"]'));
+  await page.waitForSelector(key('Captura de janela', '[data-open="false"]'));
+  assert.equal(await isMuted('Captura de janela'), true);
+  await page.waitForSelector('.toast[data-visible]:has-text("Áudio do desktop")');
+  await set('Captura de janela', { capture_audio: false });
+  await page.tap(key('Captura de janela', '[data-idle]'));
+  await page.waitForSelector('.toast[data-visible][data-kind="error"]:has-text("marque Captura de áudio")');
+  console.log('ok  marcada a opção no OBS, a tecla aparece e silencia; desmarcada, ela apaga e explica');
+
+  await page.tap(key('Webcam'));
+  await page.waitForSelector('.toast[data-visible]:has-text("não manda som para o OBS")');
+  console.log('ok  uma webcam sem microfone é percebida');
+  for (const inputName of Object.keys(sources)) await obs.request('RemoveInput', { inputName });
+  obs.close();
 }
 
 /** Organiza o painel como uma pessoa faria, com o dedo. O resultado é conferido no arquivo, no PC. */

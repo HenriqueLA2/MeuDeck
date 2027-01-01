@@ -58,6 +58,8 @@ while (Console.ReadLine() is { } command)
         case "obs-delete": await fakeObs.DeleteAsync("Jogo"); Print("obs-deleted", ""); break;
         case "obs-undo": await fakeObs.UndoDeleteAsync("Jogo"); Print("obs-undone", ""); break;
         case "obs-mute": await fakeObs.MuteAsync("Mic/Aux", isMuted: true); Print("obs-muted", ""); break;
+        case "obs-separate": await fakeObs.ChangeSettingAsync("Captura de jogo", "capture_audio", true); Print("obs-separated", ""); break;
+        case "obs-join": await fakeObs.ChangeSettingAsync("Captura de jogo", "capture_audio", false); Print("obs-joined", ""); break;
         case "obs-live": await fakeObs.StartOutputAsync("Stream"); Print("obs-live", ""); break;
         case "obs-drop": await fakeObs.DropStreamAsync(); Print("obs-dropped", ""); break;
         case "obs-fail": fakeObs.StreamFails = true; Print("obs-failing", ""); break;
