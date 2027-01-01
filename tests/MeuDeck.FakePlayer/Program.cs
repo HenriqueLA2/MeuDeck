@@ -14,6 +14,10 @@ namespace MeuDeck.FakePlayer;
 /// Com "--calado", ele abre como o Spotify de verdade: sem se apresentar ao Windows até a primeira música, que só
 /// começa quando a janela recebe o comando de tocar de um teclado.
 /// </para>
+/// <para>
+/// Aberto sem argumentos, como pelo Menu Iniciar, ele os lê de um arquivo com o mesmo nome e final ".args", um por
+/// linha. Um atalho com argumentos não serviria: o Windows daria ao player um código sem o nome do programa.
+/// </para>
 /// </summary>
 internal sealed class PlayerForm : Form
 {
@@ -34,6 +38,7 @@ internal sealed class PlayerForm : Form
     [STAThread]
     private static void Main(string[] args)
     {
+        if (args.Length == 0) args = File.ReadAllLines(Path.ChangeExtension(Environment.ProcessPath!, ".args"));
         ApplicationConfiguration.Initialize();
         Application.Run(new PlayerForm(args[0], args.Contains("--calado")));
     }

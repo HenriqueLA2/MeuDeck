@@ -397,8 +397,8 @@ try {
     # No Menu Iniciar, como fica depois de instalado. O Windows leva alguns segundos para mostrar um atalho novo.
     $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut("$env:APPDATA/Microsoft/Windows/Start Menu/Programs/Spotify.lnk")
     $shortcut.TargetPath = (Resolve-Path "$Players/Spotify.exe").Path
-    $shortcut.Arguments = "`"$Output/Spotify.txt`" --calado"
     $shortcut.Save()
+    "$Output/Spotify.txt", '--calado' | Set-Content "$Players/Spotify.args"
     $edge = "${env:ProgramFiles(x86)}/Microsoft/Edge/Application/msedge.exe"
     Start-Process $edge -ArgumentList "--user-data-dir=`"$env:TEMP/perfil-video`"", '--no-first-run', '--no-default-browser-check',
         '--autoplay-policy=no-user-gesture-required', "`"file:///$($PSScriptRoot -replace '\\', '/')/video.html`""

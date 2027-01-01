@@ -97,7 +97,8 @@ internal sealed class MediaPlayer : IMediaPlayer, IDisposable
         };
         var accepted = await request.AsTask(cancellation);
         // Pausado, o vídeo ficaria parado no último segundo.
-        if (accepted && command == MediaCommand.Next && !IsPlaying(session)) await session.TryPlayAsync().AsTask(cancellation);
+        if (accepted && command == MediaCommand.Next && !controls.IsNextEnabled && !IsPlaying(session))
+            await session.TryPlayAsync().AsTask(cancellation);
         ReadAfter(SettleTime);
         return accepted;
     }
@@ -150,13 +151,13 @@ internal sealed class MediaPlayer : IMediaPlayer, IDisposable
             if (!State.IsOpen) Publish(MediaState.Closed with { IsOpening = true });
             var deadline = Environment.TickCount64 + (long)OpeningPatience.TotalMilliseconds;
             var next = 0L;
-            while (!_disposed && _mode == MediaMode.Spotify && Environment.TickCount64 < deadline)
+            while (Environment.TickCount64 < deadline)
             {
                 await Task.Delay(OpeningStep);
-                if (State is { IsOpen: true, IsPlaying: true }) return;
+                if (_disposed || _mode != MediaMode.Spotify || State is { IsOpen: true, IsPlaying: true }) return;
                 if (Environment.TickCount64 < next) continue;
                 if (_session is { } session) await session.TryPlayAsync();
-                else if (FindSpotifyWindow() is { } window) PInvoke.PostMessage(window, PInvoke.WM_APPCOMMAND, (nuint)(nint)window, (int)APPCOMMAND_ID.APPCOMMAND_MEDIA_PLAY_PAUSE << 16);
+                else if (FindSpotifyWindow() is { } window) PressPlayOn(window);
                 else continue;
                 next = Environment.TickCount64 + (long)PlayInterval.TotalMilliseconds;
             }
@@ -173,6 +174,10 @@ internal sealed class MediaPlayer : IMediaPlayer, IDisposable
             ReadAfter(TimeSpan.Zero);
         }
     }
+
+    /// <summary>O mesmo aviso que o Windows manda à janela da frente quando alguém usa a tecla de mídia do teclado.</summary>
+    private static void PressPlayOn(HWND window) => PInvoke.PostMessage(
+        window, PInvoke.WM_APPCOMMAND, (nuint)(nint)window, (int)APPCOMMAND_ID.APPCOMMAND_MEDIA_PLAY_PAUSE << 16);
 
     private static HWND? FindSpotifyWindow()
     {

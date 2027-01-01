@@ -97,7 +97,7 @@ describe('música, live e microfone no celular', { concurrency: false }, () => {
     await page.tap(key('Live'));
     await page.waitForSelector(`${key('Live')}[data-armed]`);
     await page.tap(key('Microfone'));
-    await page.waitForSelector(`${key('Live')}:not([data-armed])`);
+    await page.waitForSelector(`${key('Live')}:not([data-armed])`, { timeout: 1500 }); // antes de o tempo dela acabar
     assert.equal(await nameOf('Live'), 'Live');
 
     await page.tap(key('Live'));
