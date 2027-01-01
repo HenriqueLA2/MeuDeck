@@ -27,6 +27,8 @@ public sealed class PanelImage : IEquatable<PanelImage>
         {
             [0x89, (byte)'P', (byte)'N', (byte)'G', ..] => new PanelImage(content, "image/png"),
             [0xFF, 0xD8, 0xFF, ..] => new PanelImage(content, "image/jpeg"),
+            [(byte)'R', (byte)'I', (byte)'F', (byte)'F', _, _, _, _, (byte)'W', (byte)'E', (byte)'B', (byte)'P', ..] =>
+                new PanelImage(content, "image/webp"),
             _ => null,
         };
 

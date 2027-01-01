@@ -12,8 +12,8 @@ ou ver [o que mudou em cada versão](https://github.com/HenriqueLA2/MeuDeck/rele
 - **Spotify e YouTube:** tocar, pausar, avançar, voltar e volume, com a capa e o nome do que está tocando.
 - **OBS:** cenas, live, gravação e microfone, com sinal do que está no ar e há quanto tempo.
 - **Aplicativos:** abre ou, se já estiver aberto, traz a janela para a frente.
-- **Do seu jeito:** teclas e páginas são criadas, editadas e arrastadas no próprio celular, e o painel tem
-  [seis temas](#temas).
+- **Do seu jeito:** teclas e páginas são criadas, editadas e arrastadas no próprio celular. O painel tem
+  [seis temas](#temas) e mais um, que você monta com uma cor ou uma foto sua.
 
 **Você precisa de:**
 
@@ -76,6 +76,17 @@ forma de mostrar o que está no ar, ligado ou desligado.
 Depois de cinco minutos sem toque, o cenário escurece, e as teclas continuam acesas. É que uma imagem clara, parada por
 horas, pode marcar telas OLED. O **Preto** é o que gasta menos bateria, porque nessas telas o preto fica apagado.
 
+### O seu próprio tema
+
+Em **Personalizado**, monte o seu: uma cor ou uma foto do celular no fundo, e teclas quadradas, arredondadas ou
+redondas. Os textos se ajustam ao fundo escolhido, para continuar dando para ler. Uma foto em pé aproveita melhor a
+tela.
+
+![A tela de montar o tema, um painel com uma foto e teclas redondas e outro com uma cor e teclas quadradas](docs/personalizado.webp)
+
+A foto fica só no seu PC e nos seus celulares. Antes de sair do celular, ela é reduzida e perde os dados da câmera,
+como o lugar em que foi tirada. Para tirá-la do painel, escolha uma cor.
+
 ## Cópias de segurança
 
 Antes de uma mudança, o MeuDeck guarda sozinho como o painel estava, no máximo uma vez a cada dez minutos. Para voltar
@@ -84,7 +95,8 @@ painel de agora também fica guardado, então dá para desistir.
 
 Para levar o painel a outro PC, use **Salvar em um arquivo** e, no outro, **Abrir um arquivo**. Vão as páginas, as
 teclas e os aplicativos. PIN, celulares e redes ficam de fora: cada PC tem os seus. Antes de passar o arquivo a
-alguém, saiba que ele mostra em que pasta fica cada aplicativo, e algumas têm o nome da sua conta do Windows.
+alguém, saiba que ele mostra em que pasta fica cada aplicativo, e algumas têm o nome da sua conta do Windows. Se você
+montou um tema com uma foto, ela também vai.
 
 ## Spotify e YouTube
 
@@ -203,6 +215,7 @@ testes.
 | Uma cena do OBS fica apagada | O OBS está fechado, ou a cena é de outra coleção de cenas. Se ela não existe mais em nenhuma, exclua a tecla pelo celular. |
 | Excluí uma tecla e quero de volta | Toque em **Desfazer** logo em seguida. Depois disso, volte a uma das **Cópias de segurança**, ou crie outra com a mesma ação. |
 | O cenário do tema ficou escuro | É o descanso da tela, depois de cinco minutos sem toque, ou o painel está sem conexão. Toque em qualquer lugar. |
+| O painel não abre a minha foto | O celular pode guardar fotos em HEIC, um formato que o Chrome não abre. Tire um print dela e escolha o print. |
 | A edição abre sem querer | Nos Ajustes do painel, desligue **Segurar para editar**. |
 | Um aplicativo abre atrás das outras janelas | Acontece se você clicar em outra janela enquanto ele carrega. Toque de novo na tecla. |
 | O firewall é pedido de novo | A liberação vale para o arquivo naquela pasta. Se o `.exe` mudou de lugar ou de nome, libere outra vez. |
@@ -230,6 +243,8 @@ testes.
   e devolve só o código da escolhida. O PC confere cada mudança antes de gravar.
 - **Só aplicativos da sua lista.** A lista é feita no PC e fica em um arquivo separado dos botões. O celular
   não consegue mudá-la nem saber onde os programas estão.
+- **Foto é só foto.** Só um celular autorizado manda a foto do tema, e ela é o único arquivo que o PC aceita dele, com
+  até 3 MB. O PC a guarda e a devolve aos seus celulares, sem abri-la.
 - **OBS só pelo PC.** Quem fala com o OBS é o MeuDeck, dentro do próprio PC. O celular não recebe a senha
   dele nem a chave da live.
 - **Certificado restrito.** A autoridade criada pelo MeuDeck só vale para endereços de rede local.

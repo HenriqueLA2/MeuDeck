@@ -7,6 +7,8 @@ const RESUME_REPLY_LIMIT = 1500;
 const SESSION_LIMIT = 3000;
 const OPEN_LIMIT = 5000;
 const REPLY_LIMIT = 7000;
+const UPLOAD_LIMIT = 30_000;
+const RECOVERY_LIMIT = 10_000;
 const RETRY_DELAYS = [300, 700, 1500, 3000, 5000];
 /** Um PC desligado não responde nada. Uma recusa, como a do Chrome ao certificado, chega na hora. */
 const REFUSAL_LIMIT = 800;
@@ -21,7 +23,8 @@ const ACCESS_REVOKED = 4001;
  * Mantém o WebSocket com o PC. Reconecta sozinha e percebe quedas silenciosas, como quando o
  * celular sai do alcance do Wi-Fi sem que o sistema avise.
  *
- * Eventos: "state", "theme" (com o tema), "layout" (com as páginas), "live" (o que muda sozinho) e "unpaired" (com a sessão).
+ * Eventos: "state", "theme" (com "theme", o em uso, e "customTheme", o que a pessoa montou), "layout" (com as páginas),
+ * "live" (o que muda sozinho) e "unpaired" (com a sessão).
  */
 export class Connection extends EventTarget {
   /** "connecting", "online" ou "offline". */
@@ -77,6 +80,30 @@ export class Connection extends EventTarget {
 
   /** Busca o que pode ser posto em uma tecla: { groups, buttons }. Em caso de falha, { ok: false, message }. */
   loadCatalog() { return this.#ask({ type: 'catalog' }); }
+
+  /**
+   * Manda a foto do tema. Devolve o identificador dela no PC, ou nulo se não chegou.
+   * Escolher a foto tira o painel da frente, e a conexão pode ter caído nesse tempo: antes, espera ela voltar.
+   */
+  async sendPhoto(blob) {
+    if (!await this.#waitForPc()) return null;
+    try {
+      const response = await fetch('/api/photo', { method: 'POST', body: blob, signal: AbortSignal.timeout(UPLOAD_LIMIT) });
+      return response.ok ? (await response.json()).id : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Espera até haver uma conexão com sinal recente. Devolve se houve. */
+  async #waitForPc() {
+    const deadline = Date.now() + RECOVERY_LIMIT;
+    while (this.state !== 'online' || Date.now() - this.#lastHeard > PING_INTERVAL) {
+      if (Date.now() > deadline) return false;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    return true;
+  }
 
   /** Sem conexão, o pedido é descartado, nunca guardado para depois. */
   #ask(message) {
@@ -157,7 +184,7 @@ export class Connection extends EventTarget {
         this.#ping();
         break;
       case 'layout':
-        this.dispatchEvent(new CustomEvent('theme', { detail: message.theme }));
+        this.dispatchEvent(new CustomEvent('theme', { detail: message }));
         this.dispatchEvent(new CustomEvent('layout', { detail: message.pages }));
         break;
       case 'live':

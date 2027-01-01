@@ -17,6 +17,7 @@ namespace MeuDeck.Core.Editing;
 [JsonDerivedType(typeof(DeletePage), "deletePage")]
 [JsonDerivedType(typeof(Restore), "restore")]
 [JsonDerivedType(typeof(SetTheme), "setTheme")]
+[JsonDerivedType(typeof(SetCustomTheme), "setCustomTheme")]
 public abstract record DeckEdit;
 
 /// <summary>Cria uma tecla no fim da página.</summary>
@@ -43,5 +44,9 @@ public sealed record DeletePage(string Id) : DeckEdit;
 /// <summary>Traz de volta uma tecla ou página excluída há pouco.</summary>
 public sealed record Restore(string Id) : DeckEdit;
 
-/// <summary>Muda a aparência do painel em todos os celulares.</summary>
+/// <summary>Muda a aparência do painel em todos os celulares para um dos temas prontos.</summary>
 public sealed record SetTheme(string Theme) : DeckEdit;
+
+/// <summary>Usa o tema que a pessoa montou.</summary>
+/// <param name="Photo">Identificador de uma foto que o PC já recebeu. Nulo deixa só a cor.</param>
+public sealed record SetCustomTheme(string Color, string Shape, string? Photo = null) : DeckEdit;

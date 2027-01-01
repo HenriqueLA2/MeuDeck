@@ -1,5 +1,6 @@
 using MeuDeck.Core.Actions;
 using MeuDeck.Core.Config;
+using MeuDeck.Core.Images;
 using Microsoft.Extensions.Logging;
 
 namespace MeuDeck.Core.Editing;
@@ -11,7 +12,7 @@ public sealed record EditResult(bool Ok, string? Message = null, string? Id = nu
 /// Muda o painel a pedido do celular. Cada pedido é uma mudança pequena, conferida e gravada na hora:
 /// dois celulares podem editar ao mesmo tempo, e o Wi-Fi cair no meio não deixa nada pela metade.
 /// </summary>
-public sealed class DeckEditor(ConfigStore config, ActionCatalog catalog, ILogger<DeckEditor> logger)
+public sealed class DeckEditor(ConfigStore config, ActionCatalog catalog, ThemePhoto photo, ILogger<DeckEditor> logger)
 {
     private const int MaxPages = 20;
     private const int MaxButtonsPerPage = 100;
@@ -38,6 +39,7 @@ public sealed class DeckEditor(ConfigStore config, ActionCatalog catalog, ILogge
                 });
                 if (deleted is not null) Remember(deleted);
                 if (edit is Restore) _deleted.RemoveAll(item => item.Id == shown);
+                if (edit is SetCustomTheme { Photo: null }) photo.Forget();
                 return new EditResult(true, Id: shown);
             }
             catch (EditRefusedException refusal)
@@ -65,6 +67,7 @@ public sealed class DeckEditor(ConfigStore config, ActionCatalog catalog, ILogge
         DeletePage delete => Delete(config, FindPage(config, delete.Id)),
         Restore restore => new(BringBack(config, restore.Id), restore.Id),
         SetTheme choice => new(Dress(config, choice.Theme)),
+        SetCustomTheme custom => new(Dress(config, custom)),
         _ => throw new EditRefusedException("Esta versão do MeuDeck não conhece essa mudança."),
     };
 
@@ -132,8 +135,19 @@ public sealed class DeckEditor(ConfigStore config, ActionCatalog catalog, ILogge
 
     private static DeckConfig Dress(DeckConfig config, string theme)
     {
-        if (!PanelTheme.Exists(theme)) throw new EditRefusedException("Esta versão do MeuDeck não conhece esse tema.");
+        if (!PanelTheme.IsReady(theme)) throw new EditRefusedException("Esta versão do MeuDeck não conhece esse tema.");
         return theme == config.Theme ? config : config with { Theme = theme };
+    }
+
+    private DeckConfig Dress(DeckConfig config, SetCustomTheme edit)
+    {
+        if (!IsColor(edit.Color) || !CustomTheme.IsShape(edit.Shape)) throw new EditRefusedException("A cor ou o formato não é válido.");
+        // A que já estava no tema é aceita mesmo sem o arquivo dela: ainda dá para mudar o resto.
+        if (edit.Photo is { } id && !photo.Keep(id) && id != config.CustomTheme?.Photo)
+            throw new EditRefusedException("A foto não chegou ao PC. Escolha de novo.");
+        var custom = new CustomTheme(edit.Color.ToLowerInvariant(), edit.Shape, edit.Photo);
+        return config.Theme == PanelTheme.Custom && config.CustomTheme == custom ? config
+            : config with { Theme = PanelTheme.Custom, CustomTheme = custom };
     }
 
     private void Remember(Deleted deleted)

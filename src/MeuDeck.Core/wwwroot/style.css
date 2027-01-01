@@ -785,7 +785,8 @@ button.row:active strong { opacity: .6; }
 .button:active { filter: brightness(.85); }
 .button:disabled { background: var(--cap); color: var(--cap-legend); }
 .button.danger { justify-self: start; background: #c22a20; color: #fff; }
-.button.quiet { background: none; color: var(--red); }
+.button.quiet { background: none; color: var(--link); }
+.button.quiet.danger { color: var(--red); }
 
 /* ---------- Temas ---------- */
 
@@ -818,6 +819,63 @@ button.row:active strong { opacity: .6; }
 .theme .stage .cap::before { animation: none; }
 .theme:has(input:checked) .stage { outline: 6px solid var(--pick); outline-offset: 5px; }
 .theme:has(input:focus-visible) .stage { outline: 6px solid var(--pick); outline-offset: 10px; }
+
+/* O que a pessoa monta ocupa a linha toda: as teclas ficam lado a lado, e sobra lugar para dizer o que é. */
+.theme.own { grid-column: 1 / -1; }
+.theme.own .stage { grid-template-columns: repeat(6, var(--key)); height: auto; padding: 40px 0; }
+.theme small { margin-top: -4px; color: var(--muted); font-size: 14px; font-weight: 400; }
+
+/* ---------- Montar o próprio tema ---------- */
+
+/* A prévia fica à vista enquanto a pessoa escolhe, se a tela tiver altura para isso. */
+.big-preview { flex: none; padding-bottom: 4px; background: var(--page); }
+@media (min-height: 560px) { .big-preview { position: sticky; z-index: 1; top: 0; } }
+.big-preview .stage {
+  --key: 96px;
+  display: grid;
+  grid-template-columns: repeat(3, var(--key));
+  grid-auto-rows: var(--key);
+  gap: 14px;
+  justify-content: center;
+  padding: 24px 0 28px;
+  overflow: hidden;
+  border-radius: 24px;
+  box-shadow: 0 0 0 1.5px var(--outline);
+  zoom: .8;
+}
+.big-preview .cap::before { animation: none; }
+
+.photo-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding-top: 6px; }
+.photo-button { position: relative; display: inline-flex; align-items: center; gap: 10px; cursor: pointer; }
+.photo-button svg { width: 20px; height: 20px; }
+.photo-button input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.photo-button:has(input:focus-visible) { outline: 3px solid var(--link); outline-offset: 3px; }
+.photo-button[data-busy] { animation: wait .8s infinite alternate; }
+.photo-row + div > .hint { padding: 14px 0 8px; }
+
+/* Cores de fundo, e não de tecla: sem a luz. */
+.plain { --light: var(--color); }
+.plain:not(:has(input:checked)) { box-shadow: inset 0 0 0 1.5px rgb(128 128 128 / .5); }
+
+.shapes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; padding-top: 6px; }
+.shape {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 16px 4px 12px;
+  border-radius: 14px;
+  box-shadow: inset 0 0 0 1.5px var(--line);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.shape input { position: absolute; opacity: 0; pointer-events: none; }
+.shape i { width: 46px; aspect-ratio: 1; border-radius: 24%; background: var(--text); }
+.shape[data-shape="square"] i { border-radius: 5%; }
+.shape[data-shape="round"] i { border-radius: 50%; }
+.shape:has(input:checked) { box-shadow: inset 0 0 0 3px var(--link); }
+.shape:has(input:focus-visible) { outline: 3px solid var(--link); outline-offset: 3px; }
 
 /* ---------- Celular deitado ---------- */
 

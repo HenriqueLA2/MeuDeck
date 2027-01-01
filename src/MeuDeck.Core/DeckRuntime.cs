@@ -101,7 +101,8 @@ public sealed class DeckRuntime : IAsyncDisposable
             _log.Dispose();
             throw;
         }
-        Copies = new PanelCopies(Path.Combine(folder, "copies"), Config, Apps, options.Time, _loggers.CreateLogger<PanelCopies>());
+        Photo = new ThemePhoto(folder, _loggers.CreateLogger<ThemePhoto>());
+        Copies = new PanelCopies(Path.Combine(folder, "copies"), Config, Apps, Photo, options.Time, _loggers.CreateLogger<PanelCopies>());
         OpeningProblems =
         [
             .. new[] { Config.Loss, _security.Loss, Apps.Loss, _security.IsSaved ? null : DiskProblem }.OfType<string>(),
@@ -138,11 +139,12 @@ public sealed class DeckRuntime : IAsyncDisposable
         ];
         Actions = new ActionDispatcher(Config, handlers, _loggers.CreateLogger<ActionDispatcher>());
         Live = new LiveState(Config, handlers, Media, Obs, openApps);
-        Editor = new DeckEditor(Config, new ActionCatalog(handlers), _loggers.CreateLogger<DeckEditor>());
+        Editor = new DeckEditor(Config, new ActionCatalog(handlers), Photo, _loggers.CreateLogger<DeckEditor>());
         Hub = new DeckHub(MachineName, Config, Live, Devices, Actions, Editor, options.Time, _loggers.CreateLogger<DeckHub>());
 
         var hosts = new HostPolicy(Lan);
-        var endpoints = new PanelEndpoints(MachineName, new PanelFiles(), hosts, Pairing, Devices, Routes, Certificates, FindImage, Hub);
+        var endpoints = new PanelEndpoints(
+            MachineName, new PanelFiles(), hosts, Pairing, Devices, Routes, Certificates, FindImage, Photo, Hub);
         Server = new DeckServer(
             _security, Certificates, Hub, endpoints,
             new ConnectionGate(Lan, hosts, _loggers.CreateLogger<ConnectionGate>()), options.PortPatience, _loggers);
@@ -188,6 +190,9 @@ public sealed class DeckRuntime : IAsyncDisposable
 
     /// <summary>Cópias de segurança do painel.</summary>
     public PanelCopies Copies { get; }
+
+    /// <summary>A foto de fundo do tema Personalizado.</summary>
+    public ThemePhoto Photo { get; }
 
     public DeviceRegistry Devices { get; }
 
@@ -243,7 +248,7 @@ public sealed class DeckRuntime : IAsyncDisposable
     private static string SecurityPath(string folder) => Path.Combine(folder, "security.json");
 
     private PanelImage? FindImage(string id) =>
-        Media.State.Cover is { } cover && cover.Id == id ? cover : Apps.FindIcon(id);
+        Media.State.Cover is { } cover && cover.Id == id ? cover : Apps.FindIcon(id) ?? Photo.Find(id);
 
     public async ValueTask DisposeAsync()
     {

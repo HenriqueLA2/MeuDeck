@@ -15,6 +15,112 @@
 .stage[data-light="off"]::before { opacity: .3; }
 .stage[data-resting]::before { opacity: .22; }
 
+/*
+  ---------- Personalizado, com um fundo escuro ou uma foto ----------
+
+  Tudo sai do fundo escolhido, com três ajudas de theme.js: --custom é a cor exata, ou o tom da foto; --paper é o mesmo
+  tom, mais longe do meio, para as folhas; --softness diz quanto dele entra nos textos apagados do painel.
+*/
+
+[data-theme="custom"] {
+  color-scheme: dark;
+  --page: var(--paper, var(--custom));
+  --raised: color-mix(in oklab, var(--page), #fff 16%);
+  --raised-text: #f6f7f9;
+  --link: #fff;
+  --accent: #f6f7f9;
+  --on-accent: #14171c;
+  --field: color-mix(in oklab, var(--page), #000 24%);
+  --switch: color-mix(in oklab, var(--page), #fff 36%);
+  --socket: color-mix(in oklab, var(--page), #fff 50%);
+  --mark: #fff;
+  --error: #ffc9c2;
+  --cap: color-mix(in oklab, var(--page), #fff 10%);
+  --cap-legend: color-mix(in oklab, var(--page), #fff 62%);
+  --slot: color-mix(in oklab, var(--page), #fff 5%);
+  --line: color-mix(in oklab, var(--page), #fff 20%);
+  --outline: color-mix(in oklab, var(--page), #fff 50%);
+  --text: #f6f7f9;
+  --muted: color-mix(in oklab, var(--page) 26%, #fff);
+  --green: #35d07f;
+  --amber: #ffb224;
+  --red: #ffb3aa;
+  --on-air: #ff3b30;
+}
+
+/* O fundo pode ser da cor da luz de conexão: um contorno a separa dele. */
+.stage[data-theme="custom"] .lamp { box-shadow: 0 0 0 2px #fff; }
+
+.stage:is([data-tone="dark"], [data-tone="photo"]) {
+  --scenery: var(--custom);
+  --night: color-mix(in oklab, var(--custom), #000 74%);
+  --shade: color-mix(in oklab, var(--custom), #000 36%);
+  --muted: color-mix(in oklab, var(--custom) var(--softness), #fff);
+  --cap: color-mix(in oklab, var(--shade), #fff 8%);
+  --cap-legend: color-mix(in oklab, var(--custom), #fff 66%);
+  /* Transparentes, para as vagas escurecerem junto com o fundo. */
+  --slot: rgb(255 255 255 / .05);
+  --line: rgb(255 255 255 / .2);
+  --outline: color-mix(in oklab, var(--custom), #fff 62%);
+  --off-edge: inset 0 0 0 1px var(--line);
+
+  .slot { box-shadow: inset 0 0 0 1.5px var(--line); }
+  .add { box-shadow: inset 0 0 0 1.5px var(--outline); }
+
+  .cap {
+    --lit-edge: inset 0 0 0 1px rgb(255 255 255 / .26), inset 0 1px 0 rgb(255 255 255 / .3), inset 0 -8px 14px rgb(0 0 0 / .14);
+    --lit-glow: 0 6px 16px -8px rgb(0 0 0 / .8);
+    --half: color-mix(in oklab, var(--color) 30%, var(--shade));
+    --half-filter: none;
+    --half-ink: color-mix(in oklab, var(--color), #fff 76%);
+    --half-edge: inset 0 0 0 2px color-mix(in oklab, var(--color) 74%, var(--shade));
+    --half-glow: none;
+    --idle: color-mix(in oklab, var(--color) 8%, var(--shade));
+    --idle-ink: color-mix(in oklab, var(--custom), #fff 62%);
+    --idle-glow: none;
+    /* O fundo pode ser vermelho: o anel de quem está no ar tem um contorno branco. */
+    --air-glow: 0 0 0 3px #fff, 0 0 0 6px var(--on-air);
+    --image-glow: 0 6px 16px -8px rgb(0 0 0 / .8);
+  }
+}
+
+/* Uma foto pode ser de qualquer jeito: ela escurece um pouco e, no painel, mais ainda atrás das abas e da barra. */
+.stage[data-tone="photo"] {
+  --dim: linear-gradient(rgb(0 0 0 / .1), rgb(0 0 0 / .1));
+  --scenery: var(--veil, var(--dim)), var(--dim), var(--photo, none) center / cover no-repeat, var(--custom);
+  --shade: rgb(15 17 23 / .82);
+  --text: #fff;
+  --muted: #e9ebf0;
+  --cap: rgb(15 17 23 / .6);
+  --cap-legend: #dfe2e8;
+  --slot: rgb(15 17 23 / .3);
+  --line: rgb(255 255 255 / .32);
+  --text-shadow: 0 1px 4px rgb(0 0 0 / .9);
+
+  .cap { --idle-ink: #c9cdd6; }
+  .cap:is([aria-pressed="false"], [data-open="false"], [data-idle]) { text-shadow: 0 1px 3px rgb(0 0 0 / .8); }
+}
+
+/* O véu vai até onde há texto: só a barra ou, com mais de uma página, as abas também. */
+.deck[data-tone="photo"] {
+  --reach: calc(60px + env(safe-area-inset-bottom));
+  --veil: linear-gradient(var(--from, to top), rgb(0 0 0 / .76), rgb(0 0 0 / .66) var(--reach), transparent calc(var(--reach) + 100px));
+}
+.deck[data-tone="photo"]:has(.tabs:not([hidden])) { --reach: calc(108px + env(safe-area-inset-bottom)); }
+
+.stage[data-shape="square"] { --radius: 5%; --ring-radius: 7%; }
+.stage[data-shape="rounded"] { --radius: 24%; --ring-radius: 26%; }
+
+.stage[data-shape="round"] {
+  --radius: 50%;
+  --ring-radius: 50%;
+
+  .cap { --name-size: clamp(11px, var(--key) * .1, 14px); --name-height: 1.1; gap: 2px; padding: 16% 14% 17%; }
+  .icon { width: 44%; }
+  /* No canto, o ponto de quem está no ar cairia em cima do anel. */
+  .cap[aria-pressed="true"] .tally { top: 6%; right: 50%; translate: 50%; }
+}
+
 /* ---------- Branco: plástico claro. Apagada, a tecla fica pálida; acesa, com a cor cheia. ---------- */
 
 [data-theme="white"] {
@@ -43,7 +149,8 @@
   --on-air: #e5261b;
 }
 
-.stage[data-theme="white"] {
+/* Vale também para o Personalizado com um fundo claro. */
+.stage:is([data-theme="white"], [data-tone="light"]) {
   --scenery: linear-gradient(#f4f5f7, #e2e5e9);
   --night: #15171b;
   --off-edge: inset 0 1px 0 #fff, 0 1px 2px rgb(24 34 54 / .22);
@@ -91,6 +198,51 @@
   &[data-resting]::before { opacity: 0; }
   &[data-light="off"]::before { opacity: 1; }
 }
+
+/* ---------- Personalizado, com um fundo claro ---------- */
+
+[data-theme="custom"][data-tone="light"] {
+  color-scheme: light;
+  --raised: #fff;
+  --raised-text: #14171c;
+  --link: #14171c;
+  --accent: #14171c;
+  --on-accent: #fff;
+  --field: color-mix(in oklab, var(--page), #fff 55%);
+  --switch: color-mix(in oklab, var(--page), #000 30%);
+  --socket: color-mix(in oklab, var(--page), #000 40%);
+  --mark: #14171c;
+  --error: #7d140c;
+  --cap: color-mix(in oklab, var(--page), #fff 50%);
+  --cap-legend: color-mix(in oklab, var(--page) 36%, #14171c);
+  --slot: color-mix(in oklab, var(--page), #000 7%);
+  --line: color-mix(in oklab, var(--page), #000 16%);
+  --outline: color-mix(in oklab, var(--page), #000 48%);
+  --text: #14171c;
+  --muted: color-mix(in oklab, var(--page) 26%, #14171c);
+  --green: #14803f;
+  --amber: #8f5200;
+  --red: #8a170e;
+  --on-air: #e5261b;
+}
+
+.stage[data-tone="light"]:not([data-resting]) {
+  --scenery: var(--custom);
+  --muted: color-mix(in oklab, var(--custom) var(--softness), #14171c);
+  --slot: color-mix(in oklab, var(--custom), #000 7%);
+  --line: color-mix(in oklab, var(--custom), #000 16%);
+  --outline: color-mix(in oklab, var(--custom), #000 56%);
+
+  .slot { box-shadow: inset 0 1px 3px rgb(0 0 0 / .16); }
+
+  .cap {
+    --idle: color-mix(in oklab, var(--custom), #fff 26%);
+    --idle-ink: color-mix(in oklab, var(--custom) 34%, #14171c);
+    --air-glow: 0 0 0 3px #fff, 0 0 0 6px var(--on-air);
+  }
+}
+
+.stage[data-tone="light"][data-resting] { --scenery: var(--custom); }
 
 /* ---------- Pôr do sol: todas as teclas recebem a mesma luz, quente em cima e roxa embaixo. ---------- */
 
@@ -451,6 +603,9 @@
       radial-gradient(340px 110% at calc(172px + env(safe-area-inset-left)) 100%, rgb(214 92 20 / .75), rgb(122 48 12 / .5) 45%, transparent),
       linear-gradient(#0b0908, #120c08);
   }
+
+  .deck[data-tone="photo"] { --from: 90deg; --reach: calc(64px + env(safe-area-inset-left)); }
+  .deck[data-tone="photo"]:has(.tabs:not([hidden])) { --reach: calc(180px + env(safe-area-inset-left)); }
 
   .deck[data-theme="blocks"] {
     --scenery:

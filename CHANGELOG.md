@@ -2,6 +2,18 @@
 
 O que está escrito aqui para cada versão aparece na página dela em [Releases](https://github.com/HenriqueLA2/MeuDeck/releases). Cada parágrafo fica em uma linha só, porque lá as quebras de linha aparecem.
 
+## 1.4.1
+
+Agora dá para montar o próprio tema.
+
+- **Personalizado:** nos **Ajustes** do painel, em **Tema**, escolha uma cor ou uma foto do celular para o fundo, e teclas quadradas, arredondadas ou redondas. Muda na hora, em todos os celulares.
+- **Sempre dá para ler:** os textos se ajustam ao fundo escolhido, seja ele claro, escuro ou uma foto cheia de detalhes.
+- **A foto é só sua:** ela fica no seu PC e nos seus celulares. Antes de sair do celular, é reduzida e perde os dados da câmera, como o lugar em que foi tirada.
+
+O seu tema continua guardado quando você usa um dos prontos, e vai nas **Cópias de segurança**, com a foto. Se você voltar para a 1.4.0, as teclas continuam, e o painel aparece no Preto.
+
+**Para atualizar:** no ícone ao lado do relógio, clique em **Sair**, salve o `MeuDeck.exe` novo no lugar do antigo e abra. PIN, celulares e teclas continuam. **Para instalar** pela primeira vez, siga o [passo a passo](https://github.com/HenriqueLA2/MeuDeck#instalar).
+
 ## 1.4.0
 
 O painel ganhou temas.

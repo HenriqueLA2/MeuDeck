@@ -5,6 +5,7 @@ using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using MeuDeck.Core.Apps;
+using MeuDeck.Core.Images;
 using MeuDeck.Core.Server;
 
 namespace MeuDeck.Tests;
@@ -354,6 +355,58 @@ public sealed class ServerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Foto_do_tema_vai_ao_pc_e_volta_para_todos_os_celulares()
+    {
+        await PairAsync();
+        using var phone = _test.CreateBrowser(_cookies);
+        var id = await SendPhotoAsync(phone, Photo);
+        using var other = CreateSocket(_test.Origin);
+        await ConnectAsync(other);
+        await ReceiveAsync(other, "layout");
+        await SendAsync(other, new { type = "edit", seq = 1, edit = new { kind = "setCustomTheme", color = "#102030", shape = "round", photo = id } });
+
+        var layout = await ReceiveAsync(other, "layout");
+        Assert.Equal("custom", layout.GetProperty("theme").GetString());
+        var custom = layout.GetProperty("customTheme");
+        Assert.Equal(("#102030", "round", id), (custom.GetProperty("color").GetString(), custom.GetProperty("shape").GetString(), custom.GetProperty("photo").GetString()));
+        var image = await phone.GetAsync($"/api/images/{id}");
+        Assert.Equal("image/webp", image.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(Photo, await image.Content.ReadAsByteArrayAsync());
+        using var stranger = _test.CreateBrowser();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await stranger.GetAsync($"/api/images/{id}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task So_um_celular_autorizado_manda_foto_e_so_uma_imagem_de_tamanho_razoavel()
+    {
+        using var stranger = _test.CreateBrowser();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await stranger.PostAsync("/api/photo", new ByteArrayContent(Photo))).StatusCode);
+
+        await PairAsync();
+        using var phone = _test.CreateBrowser(_cookies);
+        Assert.Equal(HttpStatusCode.BadRequest, (await phone.PostAsync("/api/photo", new ByteArrayContent("<html>oi</html>"u8.ToArray()))).StatusCode);
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, (await phone.PostAsync("/api/photo", new ByteArrayContent([]))).StatusCode);
+        // Pergunta antes de mandar: o PC recusa pelo tamanho anunciado, sem receber nada.
+        using var huge = new HttpRequestMessage(HttpMethod.Post, "/api/photo") { Content = new ByteArrayContent(new byte[ThemePhoto.MaxBytes + 1]) };
+        huge.Headers.ExpectContinue = true;
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, (await phone.SendAsync(huge)).StatusCode);
+
+        using var elsewhere = _test.CreateBrowser(_cookies);
+        elsewhere.DefaultRequestHeaders.Remove("Origin");
+        elsewhere.DefaultRequestHeaders.Add("Origin", "https://site-malicioso.example");
+        Assert.Equal(HttpStatusCode.Forbidden, (await elsewhere.PostAsync("/api/photo", new ByteArrayContent(Photo))).StatusCode);
+    }
+
+    /// <summary>O limite maior da foto não pode valer para o resto.</summary>
+    [Fact]
+    public async Task Outros_envios_continuam_pequenos()
+    {
+        using var browser = _test.CreateBrowser(_cookies);
+        var big = new StringContent($"{{\"pin\":\"{new string('1', 100_000)}\"}}", Encoding.UTF8, "application/json");
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, (await browser.PostAsync("/api/pair", big)).StatusCode);
+    }
+
+    [Fact]
     public async Task Celular_ve_o_aplicativo_mas_nao_onde_ele_esta()
     {
         _test.Runtime.Apps.Choose([new AppChoice("Navegador", @"C:\Programas\navegador.exe", FakeMedia.Cover(3))]);
@@ -452,6 +505,12 @@ public sealed class ServerTests : IAsyncLifetime
         await ReceiveAsync(socket, "pong");
         Assert.DoesNotContain("cmd.exe", string.Concat(Directory.GetFiles(_test.Folder, "*.json").Select(File.ReadAllText)));
     }
+
+    /// <summary>Um WebP não precisa estar completo para o servidor: só o começo é conferido.</summary>
+    private static readonly byte[] Photo = [.. "RIFF"u8, 9, 0, 0, 0, .. "WEBP"u8, .. new byte[100_000]];
+
+    private static async Task<string> SendPhotoAsync(HttpClient phone, byte[] photo) =>
+        (await ReadJsonAsync((await phone.PostAsync("/api/photo", new ByteArrayContent(photo))).EnsureSuccessStatusCode())).GetProperty("id").GetString()!;
 
     private async Task PairAsync()
     {
