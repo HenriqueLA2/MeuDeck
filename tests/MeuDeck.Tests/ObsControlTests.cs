@@ -175,8 +175,8 @@ public sealed class ObsControlTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// O OBS aceita silenciar estas fontes e responde que deu certo. Mas, de fábrica, o som de um jogo passa pelo "Áudio
-    /// do desktop", e o de um navegador nem passa pelo OBS.
+    /// O OBS aceita silenciar estas fontes e responde que deu certo. Mas, de fábrica, o som delas vai para o "Áudio do
+    /// desktop", junto com o do resto do PC.
     /// </summary>
     [Fact]
     public async Task Fonte_sem_som_separado_nao_e_oferecida_e_a_lista_diz_o_que_marcar()
@@ -258,6 +258,7 @@ public sealed class ObsControlTests : IAsyncLifetime
         await UntilAsync(() => !_obs.IsMeasuring);
 
         _obs.WebcamHasMicrophone = true;
+        _obs.SoundDelay = TimeSpan.FromMilliseconds(450);
         Assert.Null(await MuteAgainAsync());
         _obs.WebcamHasMicrophone = false;
         _obs.OffAir.Add(Webcam); // fora do ar, não dá para saber

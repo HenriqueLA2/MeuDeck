@@ -63,6 +63,9 @@ public sealed class FakeObs(string password = "segredo", bool reportsIds = true)
     /// <summary>Sem ele, a webcam não manda som nenhum, mas o OBS aceita silenciá-la do mesmo jeito.</summary>
     public bool WebcamHasMicrophone { get; set; }
 
+    /// <summary>Quanto o primeiro som da webcam demora a chegar. Em uma placa de captura, pode ser meio segundo.</summary>
+    public TimeSpan SoundDelay { get; set; }
+
     /// <summary>O medidor de volume está ligado, mandando vinte avisos por segundo.</summary>
     public bool IsMeasuring { get; private set; }
 
@@ -268,6 +271,7 @@ public sealed class FakeObs(string password = "segredo", bool reportsIds = true)
 
     private async Task MeasureAsync()
     {
+        var time = Stopwatch.StartNew();
         while (IsMeasuring)
         {
             await Task.Delay(50);
@@ -275,7 +279,7 @@ public sealed class FakeObs(string password = "segredo", bool reportsIds = true)
             {
                 ["inputs"] = new JsonArray([.. _inputs.Where(input => input.HasSound && !OffAir.Contains(input.Name)).Select(input =>
                 {
-                    var hasLevels = input.Kind.StartsWith("wasapi") || (input.Kind == "dshow_input" && WebcamHasMicrophone);
+                    var hasLevels = input.Kind.StartsWith("wasapi") || (input.Kind == "dshow_input" && WebcamHasMicrophone && time.Elapsed >= SoundDelay);
                     var level = new JsonObject { ["inputName"] = input.Name };
                     level["inputLevelsMul"] = hasLevels ? new JsonArray(new JsonArray(0, 0, 0), new JsonArray(0, 0, 0)) : new JsonArray();
                     return level;

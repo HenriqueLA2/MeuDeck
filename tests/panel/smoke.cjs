@@ -14,14 +14,20 @@ const PLAY_KEY = '.key[aria-label^="Tocar"]';
   try {
     const { page, errors } = await openPhone(browser, { url });
     await pair(page, { pin });
+    await page.tap('.notice [aria-label="Agora não"]'); // fica por cima das últimas teclas
     await page.tap(TEST_KEY);
     await page.waitForSelector('.key[data-result="ok"]');
     console.log('ok  o botão de teste responde');
 
     await controlSpotify(page);
-    await controlObs(page, obsPassword);
-    await controlLive(page, obsPassword);
-    await controlSounds(page, obsPassword);
+    const obs = await ObsClient.connect(obsPassword);
+    try {
+      await controlObs(page, obs);
+      await controlLive(page, obs);
+      await controlSounds(page, obs);
+    } finally {
+      obs.close(); // aberta, ela não deixaria o teste terminar depois de uma falha
+    }
     await editDeck(page);
     assert.deepEqual(errors, []);
   } finally {
@@ -62,8 +68,7 @@ async function controlSpotify(page) {
 }
 
 /** Conta com um OBS de verdade aberto. O que o painel mostra é conferido dentro do próprio OBS. */
-async function controlObs(page, password) {
-  const obs = await ObsClient.connect(password);
+async function controlObs(page, obs) {
   const onAir = async () => (await obs.request('GetCurrentProgramScene')).currentProgramSceneName;
   const highlighted = (scene) => page.waitForSelector(`.key[aria-label="${scene}"][aria-pressed="true"]`);
 
@@ -116,12 +121,10 @@ async function controlObs(page, password) {
   assert.equal(await page.locator('.key[aria-pressed]').count(), 4);
   assert.equal(await page.locator(`.key[aria-label="${onlyHere}"][data-idle]`).count(), 1);
   console.log('ok  trocar de coleção de cenas não tira nenhuma tecla');
-  obs.close();
 }
 
 /** Live, gravação e microfone. A live vai para um servidor deste próprio PC, que joga tudo fora. */
-async function controlLive(page, password) {
-  const obs = await ObsClient.connect(password);
+async function controlLive(page, obs) {
   const site = spawn(process.execPath, [path.join(__dirname, 'rtmp-sink.cjs')], { stdio: 'ignore' });
   const key = (name, state = '') => `.key[aria-label^="${name}"]${state}`;
   const tapTwice = async (name) => {
@@ -165,13 +168,11 @@ async function controlLive(page, password) {
     console.log('ok  as duas encerram só com o segundo toque');
   } finally {
     site.kill();
-    obs.close();
   }
 }
 
 /** Fontes que o OBS aceita silenciar mesmo sem som nenhum. Só com as de verdade dá para saber o que ele responde. */
-async function controlSounds(page, password) {
-  const obs = await ObsClient.connect(password);
+async function controlSounds(page, obs) {
   const sources = { 'Captura de jogo': 'game_capture', 'Captura de janela': 'window_capture', Alertas: 'browser_source', Webcam: 'dshow_input' };
   const { currentProgramSceneName: sceneName } = await obs.request('GetCurrentProgramScene');
   const isMuted = async (inputName) => (await obs.request('GetInputMute', { inputName })).inputMuted;
@@ -222,7 +223,6 @@ async function controlSounds(page, password) {
   await page.waitForSelector('.toast[data-visible]:has-text("não manda som para o OBS")');
   console.log('ok  uma webcam sem microfone é percebida');
   for (const inputName of Object.keys(sources)) await obs.request('RemoveInput', { inputName });
-  obs.close();
 }
 
 /** Organiza o painel como uma pessoa faria, com o dedo. O resultado é conferido no arquivo, no PC. */
