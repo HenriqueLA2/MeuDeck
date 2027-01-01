@@ -98,7 +98,7 @@ export class Deck {
     this.setFullscreen(false);
 
     const trash = h('div', { class: 'trash' }, icon('trash'), h('span', {}, 'Solte aqui para excluir'));
-    this.element = h('main', { class: 'deck', 'data-light': 'off' },
+    this.element = h('main', { class: 'deck stage', 'data-light': 'off' },
       h('div', { class: 'area' }, this.#pages.strip, this.#notice, this.#toast),
       this.#pages.tabs,
       h('footer', { class: 'bar' },

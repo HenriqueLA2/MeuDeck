@@ -94,6 +94,21 @@ public sealed class ConfigTests
         File.WriteAllText(Path.Combine(folder, "config.json"), content);
     }
 
+    /// <summary>Uma palavra que esta versão não conhece não pode custar o painel inteiro.</summary>
+    [Fact]
+    public async Task Tema_de_uma_versao_mais_nova_nao_impede_o_painel_de_abrir()
+    {
+        await using var first = new TestRuntime();
+        var file = Path.Combine(first.Folder, "panel.json");
+        var panel = first.Runtime.Config.Current;
+        File.WriteAllText(file, File.ReadAllText(file).Replace("\"version\": 5,", "\"version\": 5, \"theme\": \"tema-do-futuro\","));
+
+        await using var again = new TestRuntime(first.Folder);
+        Assert.Null(again.Runtime.Config.Loss);
+        Assert.Equal("tema-do-futuro", again.Runtime.Config.Current.Theme);
+        Assert.Equal(panel.Pages[0].Buttons, again.Runtime.Config.Current.Pages[0].Buttons);
+    }
+
     [Fact]
     public async Task Botao_pronto_excluido_nao_volta_ao_reabrir()
     {

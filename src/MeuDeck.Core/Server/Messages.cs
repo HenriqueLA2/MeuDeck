@@ -22,6 +22,7 @@ internal static class ServerMessages
     public static object Layout(DeckConfig config) => new
     {
         type = "layout",
+        theme = config.Theme ?? PanelTheme.Default,
         pages = config.Pages.Select(page => new
         {
             page.Id,

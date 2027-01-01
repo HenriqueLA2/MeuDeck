@@ -2,6 +2,19 @@
 
 O que está escrito aqui para cada versão aparece na página dela em [Releases](https://github.com/HenriqueLA2/MeuDeck/releases). Cada parágrafo fica em uma linha só, porque lá as quebras de linha aparecem.
 
+## 1.4.0
+
+O painel ganhou temas.
+
+- **Seis para escolher:** Preto, Branco, Pôr do sol, Fogueira, Blocos e Futuro. Ficam nos **Ajustes** do painel, em **Tema**. O toque muda na hora, em todos os celulares.
+- **Cada um tem o próprio jeito** de mostrar o que está no ar, ligado ou desligado. A cor que você escolheu para cada tecla continua valendo.
+- **Cuidado com a tela:** depois de cinco minutos sem toque, o cenário escurece, e as teclas continuam acesas. Assim, uma imagem parada não marca telas OLED. Sem conexão com o PC, ele escurece também.
+- O Preto continua como era, e é o que gasta menos bateria.
+
+O tema fica guardado junto com o painel e vai nas **Cópias de segurança**. Se você voltar para a 1.3.1, as teclas continuam, e o painel aparece no Preto.
+
+**Para atualizar:** no ícone ao lado do relógio, clique em **Sair**, salve o `MeuDeck.exe` novo no lugar do antigo e abra. PIN, celulares e teclas continuam. **Para instalar** pela primeira vez, siga o [passo a passo](https://github.com/HenriqueLA2/MeuDeck#instalar).
+
 ## 1.3.1
 
 O celular agora cuida também da live, do microfone, do volume e do YouTube.

@@ -2,13 +2,27 @@
   O celular vira um painel físico. A luz é o estado: as teclas só acendem quando o PC está
   conectado, e todas apagam juntas quando a conexão cai. O resto da tela fica preto de verdade,
   que em telas OLED não gasta bateria nem marca a tela.
+
+  Este é o tema Preto. Os outros, em themes.css, partem dele: trocam as cores abaixo e a luz das teclas.
 */
 
 @font-face { font-family: B612; font-weight: 400; font-display: block; src: url("/fonts/b612-400.woff2") format("woff2"); }
 @font-face { font-family: B612; font-weight: 700; font-display: block; src: url("/fonts/b612-700.woff2") format("woff2"); }
 
-:root {
+/* Cada miniatura da galeria de temas também recebe as suas, e não as do tema em uso. */
+:root, [data-theme="black"] {
   color-scheme: dark;
+  --page: #000;
+  --raised: #2a2e34;
+  --raised-text: #f3f4f6;
+  --link: #9dbbff;
+  --accent: #2962f0;
+  --on-accent: #fff;
+  --field: #0f1114;
+  --switch: #33373e;
+  --socket: #3b414a;
+  --mark: #fff;
+  --error: #ff8a82;
   --cap: #1b1d21;
   --cap-legend: #767e89;
   --slot: #090a0c;
@@ -21,10 +35,11 @@
   --red: #ff5a4f;
   --blue: #2f6bff;
   --on-air: #ff3b30;
-  --gap: 12px;
-  --edge: 14px;
   --radius: 17%;
+  --font: B612, system-ui, sans-serif;
 }
+
+:root { --gap: 12px; --edge: 14px; }
 
 * { box-sizing: border-box; }
 
@@ -33,7 +48,7 @@ html, body { height: 100%; }
 body {
   margin: 0;
   overflow: hidden;
-  background: #000;
+  background: var(--page);
   color: var(--text);
   font: 400 15px/1.45 B612, system-ui, sans-serif;
   overscroll-behavior: none;
@@ -48,7 +63,27 @@ h1, h2, h3, p, ol { margin: 0; }
 button, input, select { font: inherit; color: inherit; }
 button { border: 0; background: none; cursor: pointer; }
 svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-:focus-visible { outline: 3px solid #9dbbff; outline-offset: 3px; }
+:focus-visible { outline: 3px solid var(--link); outline-offset: 3px; }
+
+/* ---------- Cenário ---------- */
+
+/*
+  Onde um tema aparece: o painel, a prévia de uma tecla e as miniaturas da galeria. O desenho de fundo tem uma camada
+  só dele, para poder escurecer sem mexer nas teclas.
+*/
+.stage { position: relative; isolation: isolate; background: var(--night, var(--page)); color: var(--text); font-family: var(--font); }
+
+.stage::before {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--scenery);
+  transition: opacity .5s;
+}
+
+/* Escurece devagar, para ninguém notar; volta na hora. */
+.stage[data-resting]::before { transition-duration: 5s; }
 
 /* ---------- Teclas ---------- */
 
@@ -62,7 +97,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
   padding: 0;
   background: var(--cap);
   color: var(--text);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / .08);
+  box-shadow: var(--off-edge, inset 0 1px 0 rgb(255 255 255 / .08));
   transition: transform .08s, scale .15s;
 }
 
@@ -73,8 +108,27 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
   box-shadow: inset 0 0 0 1px var(--line);
 }
 
-/* As teclas do painel têm legenda e luz própria; as do PIN, só o número. */
+/*
+  As teclas do painel têm legenda e luz própria; as do PIN, só o número. Um tema troca estas luzes, que são os estados
+  da tecla: acesa, à meia-luz e em repouso. Ficam aqui, e não em :root, porque partem da cor de cada uma.
+*/
 .cap {
+  --lit: var(--light);
+  --lit-ink: var(--ink);
+  --lit-edge: inset 0 1px 0 rgb(255 255 255 / .32), inset 0 -8px 14px rgb(0 0 0 / .14);
+  --lit-glow: 0 0 30px -10px var(--color);
+  --half: var(--light);
+  --half-filter: brightness(.46) saturate(.8);
+  --half-ink: rgb(255 255 255 / .82);
+  --half-edge: var(--lit-edge);
+  --half-glow: inset 0 1px 0 rgb(255 255 255 / .08);
+  --idle: color-mix(in oklab, var(--color) 16%, var(--cap));
+  --idle-ink: var(--muted);
+  --idle-edge: none;
+  --idle-glow: inset 0 1px 0 rgb(255 255 255 / .08);
+  --air-glow: 0 0 0 3px var(--on-air), 0 0 34px -4px var(--on-air);
+  --image-shade: linear-gradient(rgb(0 0 0 / .18), rgb(0 0 0 / .22) 40%, rgb(0 0 0 / .86));
+  --image-glow: 0 0 30px -12px rgb(255 255 255 / .55);
   grid-template-rows: 1fr auto;
   gap: 4px;
   padding: 14% 7% 9%;
@@ -93,10 +147,10 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow-wrap: anywhere;
-  font-size: clamp(12px, var(--key) * .112, 16px);
+  font-size: var(--name-size, clamp(12px, var(--key) * .112, 16px));
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  line-height: 1.2;
+  line-height: var(--name-height, 1.2);
   text-align: center;
 }
 
@@ -107,9 +161,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
   inset: 0;
   z-index: -1;
   border-radius: inherit;
-  background: var(--color);
-  background: var(--light);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / .32), inset 0 -8px 14px rgb(0 0 0 / .14);
+  background: var(--lit);
+  box-shadow: var(--lit-edge);
   opacity: 0;
   transition: opacity .12s;
 }
@@ -119,7 +172,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
     color-mix(in oklab, var(--color), white 24%), var(--color) 50%, color-mix(in oklab, var(--color), black 24%));
 }
 
-[data-light="on"] .cap { color: var(--ink); box-shadow: 0 0 30px -10px var(--color); }
+[data-light="on"] .cap { color: var(--lit-ink); box-shadow: var(--lit-glow); }
 
 /* Ao conectar, as teclas acendem em sequência, como um equipamento sendo ligado. */
 [data-light="on"] .cap::before {
@@ -135,9 +188,16 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 */
 .tally { display: none; }
 
-[data-light="on"] .cap[aria-pressed="false"] { color: rgb(255 255 255 / .82); box-shadow: inset 0 1px 0 rgb(255 255 255 / .08); }
-[data-light="on"] .cap[aria-pressed="false"]::before { filter: brightness(.46) saturate(.8); }
-[data-light="on"] .cap[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--on-air), 0 0 34px -4px var(--on-air); }
+/* Esperando o segundo toque, ela acende por inteiro. */
+[data-light="on"] .cap:is([aria-pressed="false"], [data-open="false"]):not([data-armed]) { color: var(--half-ink); box-shadow: var(--half-glow); }
+
+[data-light="on"] .cap:is([aria-pressed="false"], [data-open="false"]):not([data-armed])::before {
+  background: var(--half);
+  box-shadow: var(--half-edge);
+  filter: var(--half-filter);
+}
+
+[data-light="on"] .cap[aria-pressed="true"] { box-shadow: var(--air-glow); }
 
 [data-light="on"] .cap[aria-pressed="true"] .tally {
   display: block;
@@ -152,8 +212,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 }
 
 /* Aplicativos: fechados ficam à meia-luz; abertos acendem e ganham um traço, como na barra de tarefas. */
-[data-light="on"] .cap[data-open="false"] { color: rgb(255 255 255 / .82); box-shadow: inset 0 1px 0 rgb(255 255 255 / .08); }
-[data-light="on"] .cap[data-open="false"]::before { filter: brightness(.5); }
+.cap[data-open="false"] { --half-filter: brightness(.5); }
 
 [data-light="on"] .cap[data-open="true"] .tally {
   display: block;
@@ -163,22 +222,22 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
   width: 20%;
   height: 3px;
   border-radius: 2px;
-  background: #fff;
+  background: var(--mark);
   box-shadow: 0 0 10px rgb(255 255 255 / .8);
   translate: -50%;
 }
 
 /* Em repouso: conectada, mas sem o que controlar agora. */
-[data-light="on"] .cap[data-idle] { color: var(--muted); box-shadow: inset 0 1px 0 rgb(255 255 255 / .08); }
-[data-light="on"] .cap[data-idle]::before { background: color-mix(in oklab, var(--color) 16%, var(--cap)); box-shadow: none; }
+[data-light="on"] .cap[data-idle] { color: var(--idle-ink); box-shadow: var(--idle-glow); }
+[data-light="on"] .cap[data-idle]::before { background: var(--idle); box-shadow: var(--idle-edge); }
 
 /* Coberta por uma imagem, como a capa do álbum. A sombra embaixo garante a leitura do nome. */
 .cap[data-image]::before {
-  background: linear-gradient(rgb(0 0 0 / .18), rgb(0 0 0 / .22) 40%, rgb(0 0 0 / .86)), var(--image) center / cover;
+  background: var(--image-shade), var(--image) center / cover;
 }
 
-[data-light="on"] .cap[data-image] { color: #fff; box-shadow: 0 0 30px -12px rgb(255 255 255 / .55); }
-.cap[data-image] .icon { filter: drop-shadow(0 1px 5px rgb(0 0 0 / .7)); }
+[data-light="on"] .cap[data-image] { color: #fff; box-shadow: var(--image-glow); }
+[data-light="on"] .cap[data-image] .icon { filter: drop-shadow(0 1px 5px rgb(0 0 0 / .7)); }
 
 /* Resposta do PC a um toque. */
 .cap::after {
@@ -186,7 +245,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
   position: absolute;
   inset: -3px;
   border: 3px solid var(--ring, var(--text));
-  border-radius: 19%;
+  border-radius: var(--ring-radius, 19%);
   opacity: 0;
 }
 
@@ -195,10 +254,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 .cap[data-result="error"]::after { animation: confirm .9s; }
 .cap[aria-busy="true"] .icon, .cap[data-busy] .icon { animation: wait 1s infinite alternate; }
 
-/* Esperando o segundo toque: acende por inteiro e pisca até ele vir ou o tempo passar. */
-[data-light="on"] .cap[data-armed] { color: var(--ink); }
-[data-light="on"] .cap[data-armed]::before { filter: none; }
-.cap[data-armed]::after { --ring: #fff; animation: ask .45s infinite alternate; }
+/* Esperando o segundo toque: pisca até ele vir ou o tempo passar. */
+.cap[data-armed]::after { --ring: var(--mark); animation: ask .45s infinite alternate; }
 
 /* ---------- Painel ---------- */
 
@@ -256,6 +313,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 
 .tab {
   position: relative;
+  text-shadow: var(--text-shadow, none);
   flex: 1 0 auto;
   display: flex;
   align-items: center;
@@ -286,14 +344,14 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
   width: 24px;
   height: 3px;
   border-radius: 2px;
-  background: #fff;
+  background: var(--mark);
   box-shadow: 0 0 10px rgb(255 255 255 / .8);
 }
 
 /* ---------- Edição ---------- */
 
 /* As teclas saem um pouco do encaixe, e o encaixe aparece em volta. */
-.deck[data-editing] .grid .cap { scale: .88; outline: 1px solid #3b414a; outline-offset: 7px; }
+.deck[data-editing] .grid .cap { scale: .88; outline: 1px solid var(--socket); outline-offset: 7px; }
 
 /* Mudar de lugar não é ser ligada: só ao concluir as teclas acendem de novo, e aí todas já valem. */
 .deck[data-editing] .cap::before { animation: none; }
@@ -324,7 +382,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 .bar.edit-bar { display: none; position: relative; }
 .deck[data-editing] .bar { display: none; }
 .deck[data-editing] .edit-bar { display: flex; }
-.edit-bar p { flex: 1; color: var(--muted); font-size: 14px; line-height: 1.3; }
+.edit-bar p { flex: 1; color: var(--muted); font-size: 14px; line-height: 1.3; text-shadow: var(--text-shadow, none); }
 
 .button.done { display: flex; align-items: center; gap: 8px; padding: 11px 18px; }
 .done svg { width: 20px; height: 20px; }
@@ -382,18 +440,18 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 }
 
 .sign svg { width: 16px; height: 16px; }
-.sign[data-kind="live"] { background: #c4201a; }
+.sign[data-kind="live"] { background: #c4201a; color: #fff; }
 .sign[data-kind="recording"] { background: var(--cap); }
 .sign[data-kind="recording"] svg { color: var(--on-air); }
-.sign[data-trouble] { background: #7a5200; }
+.sign[data-trouble] { background: #7a5200; color: #fff; }
 .sign[data-trouble] svg { animation: wait .6s infinite alternate; }
 
-.status { flex: 1; min-width: 0; color: var(--muted); font-size: 14px; line-height: 1.3; }
+.status { flex: 1; min-width: 0; color: var(--muted); font-size: 14px; line-height: 1.3; text-shadow: var(--text-shadow, none); }
 .deck[data-light="off"] .status { color: var(--text); }
 .status strong, .status span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .status strong { color: var(--text); }
 
-.help { flex: none; min-height: 48px; padding: 0 10px; border-radius: 10px; color: #9dbbff; font-size: 14px; font-weight: 700; }
+.help { flex: none; min-height: 48px; padding: 0 10px; border-radius: 10px; color: var(--link); font-size: 14px; font-weight: 700; }
 .help:active { background: var(--cap); }
 .help svg { display: none; }
 /* Sem conexão, a tela cheia não faz falta, e o texto precisa do espaço. */
@@ -424,8 +482,9 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
   margin-inline: auto;
   padding: 12px 18px;
   border-radius: 12px;
-  background: #2a2e34;
+  background: var(--raised);
   box-shadow: 0 8px 30px rgb(0 0 0 / .7);
+  color: var(--raised-text);
   text-align: center;
   opacity: 0;
   transform: translateY(8px);
@@ -437,7 +496,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 
 .toast[data-visible] { opacity: 1; transform: none; visibility: visible; }
 .toast[data-kind="error"] { background: #5c1712; color: #ffe2df; }
-.toast button { margin: -8px -10px -8px 0; padding: 10px; border-radius: 8px; color: #9dbbff; font-weight: 700; pointer-events: auto; }
+.toast button { margin: -8px -10px -8px 0; padding: 10px; border-radius: 8px; color: var(--raised-link, var(--link)); font-weight: 700; pointer-events: auto; }
 
 .notice {
   position: absolute;
@@ -452,9 +511,11 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
   margin-inline: auto;
   padding: 12px 6px 12px 18px;
   border-radius: 14px;
-  background: #2a2e34;
+  background: var(--raised);
   box-shadow: 0 8px 30px rgb(0 0 0 / .7);
+  color: var(--raised-text);
 }
+.notice .command { color: var(--raised-muted, var(--muted)); }
 .notice p { flex: 1 1 200px; font-size: 14px; line-height: 1.35; }
 .notice .button { padding: 12px 16px; }
 /* Um aviso passageiro ocupa o mesmo lugar e tem a vez. */
@@ -531,13 +592,13 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
   border: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  background: #000;
+  background: var(--page);
   color: var(--text);
 }
 
 .sheet[open] { display: flex; flex-direction: column; }
 .sheet::after { content: ""; flex: none; height: max(20px, env(safe-area-inset-bottom)); }
-.sheet::backdrop { background: #000; }
+.sheet::backdrop { background: var(--page, #000); }
 
 .header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; }
 .header h2 { font-size: 22px; line-height: 1.25; outline: 0; }
@@ -590,7 +651,7 @@ button.row:active strong { opacity: .6; }
   height: 32px;
   margin: 0;
   border-radius: 16px;
-  background: #33373e;
+  background: var(--switch);
   appearance: none;
   cursor: pointer;
   transition: background .15s;
@@ -606,10 +667,10 @@ button.row:active strong { opacity: .6; }
   transition: transform .15s;
 }
 
-.toggle input:checked { background: var(--blue); }
-.toggle input:checked::before { transform: translateX(20px); }
+.toggle input:checked { background: var(--accent); }
+.toggle input:checked::before { transform: translateX(20px); background: var(--on-accent); }
 
-.offer input[type="checkbox"] { width: 24px; height: 24px; margin: 0 4px; accent-color: var(--blue); }
+.offer input[type="checkbox"] { width: 24px; height: 24px; margin: 0 4px; accent-color: var(--accent); }
 
 .group { padding-top: 14px; }
 .group h3 { padding: 8px 0 4px; color: var(--muted); font-size: 15px; }
@@ -657,16 +718,16 @@ button.row:active strong { opacity: .6; }
 
 .swatch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border-radius: inherit; appearance: none; cursor: pointer; }
 .swatch input[type="color"] { opacity: 0; }
-.swatch:has(input:checked) { box-shadow: 0 0 0 3px #000, 0 0 0 6px var(--text); }
-.swatch:has(input:focus-visible) { outline: 3px solid #9dbbff; outline-offset: 8px; }
+.swatch:has(input:checked) { box-shadow: 0 0 0 3px var(--page), 0 0 0 6px var(--text); }
+.swatch:has(input:focus-visible) { outline: 3px solid var(--link); outline-offset: 8px; }
 
 /* Antes de escolher uma cor livre, a amostra mostra todas. */
 .custom:not([data-chosen]) { background: conic-gradient(from 90deg, #e5383b, #f5b301, #1db954, #1c9cf0, #7048e8, #d6409f, #e5383b); }
 
-.search { position: sticky; z-index: 1; top: 0; flex: none; display: flex; align-items: center; gap: 10px; background: #0f1114; }
+.search { position: sticky; z-index: 1; top: 0; flex: none; display: flex; align-items: center; gap: 10px; background: var(--field); }
 .search svg { flex: none; width: 20px; height: 20px; color: var(--muted); }
 .search input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: none; user-select: text; }
-.search:focus-within { border-color: #9dbbff; }
+.search:focus-within { border-color: var(--link); }
 
 .cells { display: grid; grid-template-columns: repeat(auto-fill, minmax(50px, 1fr)); gap: 8px; }
 
@@ -676,12 +737,12 @@ button.row:active strong { opacity: .6; }
   aspect-ratio: 1;
   padding: 0;
   border-radius: var(--radius);
-  background: #101215;
+  background: var(--field);
 }
 
 .cell svg { width: 26px; height: 26px; stroke-width: 1.8; }
 .cell img { width: 60%; aspect-ratio: 1; object-fit: contain; }
-.cell:active { background: #2a2e34; }
+.cell:active { background: var(--switch); }
 .cell[aria-pressed="true"] { background: var(--light); color: var(--ink); }
 
 /* O que fazer com a folha fica sempre à mão, mesmo com o conteúdo rolando atrás. */
@@ -695,11 +756,11 @@ button.row:active strong { opacity: .6; }
   gap: 10px;
   margin-top: auto;
   padding: 18px 0 max(14px, env(safe-area-inset-bottom));
-  background: linear-gradient(transparent, #000 14px);
+  background: linear-gradient(transparent, var(--page) 14px);
 }
 
 .sheet:has(.actions)::after { display: none; }
-.error { flex: 1 0 100%; color: #ff8a82; }
+.error { flex: 1 0 100%; color: var(--error); }
 .error:empty { display: none; }
 
 .fine-print { color: var(--muted); font-size: 13px; }
@@ -715,16 +776,48 @@ button.row:active strong { opacity: .6; }
   display: inline-block;
   padding: 13px 22px;
   border-radius: 12px;
-  background: #2962f0;
-  color: #fff;
+  background: var(--accent);
+  color: var(--on-accent);
   font-weight: 700;
   text-decoration: none;
 }
 
 .button:active { filter: brightness(.85); }
 .button:disabled { background: var(--cap); color: var(--cap-legend); }
-.button.danger { justify-self: start; background: #c22a20; }
+.button.danger { justify-self: start; background: #c22a20; color: #fff; }
 .button.quiet { background: none; color: var(--red); }
+
+/* ---------- Temas ---------- */
+
+.themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 20px 16px; padding-top: 6px; }
+/* O contorno é da página, e não da miniatura: a cor dela poderia sumir aqui. */
+.theme { --pick: var(--link); --frame-line: var(--outline); position: relative; display: grid; gap: 8px; font-weight: 700; cursor: pointer; }
+.theme input { position: absolute; opacity: 0; pointer-events: none; }
+.theme > span { display: flex; align-items: center; gap: 6px; }
+.theme > span svg { width: 18px; height: 18px; visibility: hidden; }
+.theme:has(input:checked) > span svg { visibility: visible; }
+
+/* Um painel de verdade, com uma tecla em cada estado, reduzido à metade. */
+.theme .stage {
+  --key: 96px;
+  display: grid;
+  grid-template-columns: repeat(3, var(--key));
+  grid-auto-rows: var(--key);
+  gap: 14px;
+  justify-content: center;
+  height: 340px;
+  padding-top: 24px;
+  overflow: hidden;
+  border-radius: 28px;
+  box-shadow: 0 0 0 2px var(--frame-line);
+  zoom: .5;
+}
+
+.theme .stage .name { display: none; }
+.theme .stage .cap { padding: 0; }
+.theme .stage .cap::before { animation: none; }
+.theme:has(input:checked) .stage { outline: 6px solid var(--pick); outline-offset: 5px; }
+.theme:has(input:focus-visible) .stage { outline: 6px solid var(--pick); outline-offset: 10px; }
 
 /* ---------- Celular deitado ---------- */
 
@@ -745,8 +838,11 @@ button.row:active strong { opacity: .6; }
     margin-inline: auto;
     padding: 12px 18px;
     border-radius: 12px;
-    background: #2a2e34;
+    background: var(--raised);
+    text-shadow: none;
   }
+
+  .deck[data-light] .status { color: var(--raised-text); }
 
   .deck[data-light="on"] .status { opacity: 0; pointer-events: none; }
 

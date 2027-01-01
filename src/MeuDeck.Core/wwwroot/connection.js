@@ -21,7 +21,7 @@ const ACCESS_REVOKED = 4001;
  * Mantém o WebSocket com o PC. Reconecta sozinha e percebe quedas silenciosas, como quando o
  * celular sai do alcance do Wi-Fi sem que o sistema avise.
  *
- * Eventos: "state", "layout" (com as páginas), "live" (o que muda sozinho) e "unpaired" (com a sessão).
+ * Eventos: "state", "theme" (com o tema), "layout" (com as páginas), "live" (o que muda sozinho) e "unpaired" (com a sessão).
  */
 export class Connection extends EventTarget {
   /** "connecting", "online" ou "offline". */
@@ -157,6 +157,7 @@ export class Connection extends EventTarget {
         this.#ping();
         break;
       case 'layout':
+        this.dispatchEvent(new CustomEvent('theme', { detail: message.theme }));
         this.dispatchEvent(new CustomEvent('layout', { detail: message.pages }));
         break;
       case 'live':

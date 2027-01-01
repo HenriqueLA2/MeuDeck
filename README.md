@@ -12,7 +12,8 @@ ou ver [o que mudou em cada versão](https://github.com/HenriqueLA2/MeuDeck/rele
 - **Spotify e YouTube:** tocar, pausar, avançar, voltar e volume, com a capa e o nome do que está tocando.
 - **OBS:** cenas, live, gravação e microfone, com sinal do que está no ar e há quanto tempo.
 - **Aplicativos:** abre ou, se já estiver aberto, traz a janela para a frente.
-- **Do seu jeito:** teclas e páginas são criadas, editadas e arrastadas no próprio celular.
+- **Do seu jeito:** teclas e páginas são criadas, editadas e arrastadas no próprio celular, e o painel tem
+  [seis temas](#temas).
 
 **Você precisa de:**
 
@@ -61,6 +62,19 @@ pode desligar **Segurar para editar**, nos Ajustes: assim, a edição só abre p
   ou para excluí-la.
 
 As teclas e as páginas ficam guardadas no PC, e todos os celulares veem as mesmas.
+
+## Temas
+
+Nos **Ajustes** do painel, toque em **Tema** e escolha. Ele muda na hora, em todos os seus celulares, e vai junto nas
+cópias de segurança.
+
+![Os seis temas: Preto, Branco, Pôr do sol, Fogueira, Blocos e Futuro](docs/temas.webp)
+
+A cor que você escolheu para cada tecla continua valendo: o tema só a ilumina do próprio jeito. Cada um também tem a sua
+forma de mostrar o que está no ar, ligado ou desligado.
+
+Depois de cinco minutos sem toque, o cenário escurece, e as teclas continuam acesas. É que uma imagem clara, parada por
+horas, pode marcar telas OLED. O **Preto** é o que gasta menos bateria, porque nessas telas o preto fica apagado.
 
 ## Cópias de segurança
 
@@ -188,6 +202,7 @@ testes.
 | As cenas do OBS não aparecem | Veja a parte **OBS Studio** na janela do MeuDeck: ela diz o que falta. |
 | Uma cena do OBS fica apagada | O OBS está fechado, ou a cena é de outra coleção de cenas. Se ela não existe mais em nenhuma, exclua a tecla pelo celular. |
 | Excluí uma tecla e quero de volta | Toque em **Desfazer** logo em seguida. Depois disso, volte a uma das **Cópias de segurança**, ou crie outra com a mesma ação. |
+| O cenário do tema ficou escuro | É o descanso da tela, depois de cinco minutos sem toque, ou o painel está sem conexão. Toque em qualquer lugar. |
 | A edição abre sem querer | Nos Ajustes do painel, desligue **Segurar para editar**. |
 | Um aplicativo abre atrás das outras janelas | Acontece se você clicar em outra janela enquanto ele carrega. Toque de novo na tecla. |
 | O firewall é pedido de novo | A liberação vale para o arquivo naquela pasta. Se o `.exe` mudou de lugar ou de nome, libere outra vez. |
@@ -252,6 +267,7 @@ npm test
 | --- | --- |
 | `src/MeuDeck.Core` | Servidor HTTPS, segurança, configuração e o painel em `wwwroot`. Roda em qualquer sistema. |
 | `src/MeuDeck.App` | O que só existe no Windows: bandeja, janelas, firewall, início com o sistema, abertura de aplicativos e criptografia da conta. |
+| `tools` | O que desenha os cenários dos temas. |
 | `tests` | Testes automáticos. O `windows/smoke.ps1` testa o `.exe` em um Windows de verdade, com o OBS e o Edge de verdade. No lugar do Spotify, do YouTube e do site de lives, há imitações. |
 
 Para publicar uma versão, mude o número em `Directory.Build.props`, descreva o que mudou em `CHANGELOG.md` e, no

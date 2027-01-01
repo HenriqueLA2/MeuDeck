@@ -3,6 +3,7 @@ import { LIBRARY } from './icon-library.js';
 import { icon } from './icons.js';
 import { Key, readableInk } from './key.js';
 import { Sheet } from './sheet.js';
+import { theme } from './theme.js';
 
 const COLORS = [
   ['#e5383b', 'Vermelho'], ['#f26b21', 'Laranja'], ['#f5b301', 'Amarelo'], ['#1db954', 'Verde'],
@@ -84,7 +85,7 @@ export class KeyEditor {
       ].filter(Boolean),
     },
     h('div', { class: 'workbench' },
-      h('div', { class: 'preview', 'data-light': 'on' }, this.#preview.element),
+      h('div', { class: 'preview stage', 'data-light': 'on', 'data-theme': theme.current.id }, this.#preview.element),
       h('label', { class: 'field' }, h('span', {}, 'Nome'), name)),
     offer.note && h('p', { class: 'hint' }, offer.note),
     choice('O que ela faz', `${offer.group}: ${offer.label}`, () => this.#showActions(() => this.#showForm())),

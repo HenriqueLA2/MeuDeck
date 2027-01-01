@@ -64,6 +64,7 @@ public sealed class DeckEditor(ConfigStore config, ActionCatalog catalog, ILogge
         MovePage move => new(Move(config, move)),
         DeletePage delete => Delete(config, FindPage(config, delete.Id)),
         Restore restore => new(BringBack(config, restore.Id), restore.Id),
+        SetTheme choice => new(Dress(config, choice.Theme)),
         _ => throw new EditRefusedException("Esta versão do MeuDeck não conhece essa mudança."),
     };
 
@@ -128,6 +129,12 @@ public sealed class DeckEditor(ConfigStore config, ActionCatalog catalog, ILogge
         DeletedButton(var button, var place) => config.PutBack(button, place),
         _ => throw new EditRefusedException("Não dá mais para desfazer."),
     };
+
+    private static DeckConfig Dress(DeckConfig config, string theme)
+    {
+        if (!PanelTheme.Exists(theme)) throw new EditRefusedException("Esta versão do MeuDeck não conhece esse tema.");
+        return theme == config.Theme ? config : config with { Theme = theme };
+    }
 
     private void Remember(Deleted deleted)
     {

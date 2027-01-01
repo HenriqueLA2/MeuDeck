@@ -17,6 +17,40 @@ public sealed class EditingTests : IAsyncDisposable
 
     public ValueTask DisposeAsync() => _test.DisposeAsync();
 
+    // ---------- tema ----------
+
+    [Fact]
+    public async Task Tema_escolhido_continua_ao_reabrir_e_nao_mexe_nas_teclas()
+    {
+        Assert.Null(Current.Theme);
+        var pages = Current.Pages;
+        foreach (var theme in new[] { "white", "sunset", "bonfire", "blocks", "future", "black" })
+        {
+            Done(new SetTheme(theme));
+            Assert.Equal(theme, Current.Theme);
+        }
+        Assert.Same(pages, Current.Pages);
+
+        Done(new SetTheme("bonfire"));
+        await using var again = new TestRuntime(_test.Folder);
+        Assert.Equal("bonfire", again.Runtime.Config.Current.Theme);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("Branco")]
+    [InlineData("../white")]
+    public void Tema_que_o_pc_nao_conhece_e_recusado(string theme) => Refused(new SetTheme(theme), "não conhece esse tema");
+
+    /// <summary>Experimentar os temas não perde nada, e as cópias são poucas: não podem ser gastas com isso.</summary>
+    [Fact]
+    public void Trocar_de_tema_nao_gera_copia_de_seguranca()
+    {
+        Done(new SetTheme("white"));
+        Done(new SetTheme("blocks"));
+        Assert.Empty(_test.Runtime.Copies.ReadKept());
+    }
+
     // ---------- criar e mudar teclas ----------
 
     [Fact]

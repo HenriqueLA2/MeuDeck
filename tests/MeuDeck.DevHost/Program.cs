@@ -2,6 +2,7 @@ using System.Text.Json;
 using MeuDeck.Core;
 using MeuDeck.Core.Actions;
 using MeuDeck.Core.Config;
+using MeuDeck.Core.Editing;
 using MeuDeck.Core.Network;
 using MeuDeck.Core.Obs;
 using MeuDeck.Core.Security;
@@ -52,6 +53,7 @@ while (Console.ReadLine() is { } command)
         case "spotify-open": media.Start(MediaMode.Spotify); Print("spotify", "open"); break;
         case "spotify-close": media.CloseSpotify(); Print("spotify", "closed"); break;
         case "video-open": media.Start(MediaMode.YouTube); Print("video", "open"); break;
+        case "theme-set": runtime.Editor.Apply(new SetTheme("white")); Print("theme", ""); break;
         case "obs-open": await fakeObs.OpenAsync(); runtime.Obs.Reconnect(); break;
         case "obs-close": await fakeObs.CloseAsync(); break;
         case "obs-switch": await fakeObs.SwitchAsync("Câmera"); break;

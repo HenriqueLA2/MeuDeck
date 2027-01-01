@@ -29,6 +29,7 @@ const PLAY_KEY = '.key[aria-label^="Tocar"]';
       obs.close(); // aberta, ela não deixaria o teste terminar depois de uma falha
     }
     await editDeck(page);
+    await chooseTheme(page);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
@@ -37,6 +38,17 @@ const PLAY_KEY = '.key[aria-label^="Tocar"]';
   console.error(error);
   process.exitCode = 1;
 });
+
+async function chooseTheme(page) {
+  await page.tap('[aria-label="Ajustes"]');
+  await page.tap('.row:has-text("Tema")');
+  await page.tap('.theme:has-text("Fogueira")');
+  await page.waitForSelector('.deck[data-theme="bonfire"]', { state: 'attached' });
+  await page.tap('.sheet [aria-label="Voltar"]');
+  await page.waitForSelector('.row:has-text("Tema"):has-text("Fogueira")');
+  await page.tap('.sheet [aria-label="Fechar"]');
+  console.log('ok  o tema escolhido no celular muda o painel na hora');
+}
 
 /** Conta com dois players de mentira abertos: Spotify.exe e, tocando por último, Navegador.exe. */
 async function controlSpotify(page) {

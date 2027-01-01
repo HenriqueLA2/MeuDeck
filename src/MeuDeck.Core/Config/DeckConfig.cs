@@ -4,7 +4,12 @@ namespace MeuDeck.Core.Config;
 
 /// <summary>Conteúdo do arquivo do painel: as páginas e os botões.</summary>
 /// <param name="KnownScenes">Cenas do OBS que já ganharam um botão, mesmo que ele tenha sido excluído depois.</param>
-public sealed record DeckConfig(int Version, IReadOnlyList<DeckPage> Pages, IReadOnlyList<string>? KnownScenes = null)
+/// <param name="Theme">
+/// O tema escolhido, ou nulo se a pessoa nunca escolheu um. Um nome que esta versão não conhece aparece como o padrão,
+/// em vez de impedir o painel de abrir.
+/// </param>
+public sealed record DeckConfig(
+    int Version, IReadOnlyList<DeckPage> Pages, IReadOnlyList<string>? KnownScenes = null, string? Theme = null)
 {
     /// <summary>Aumenta quando o app ganha botões prontos ou muda o formato; ver <see cref="ConfigUpgrade"/>.</summary>
     public const int CurrentVersion = 5;
