@@ -28,6 +28,8 @@ internal static class Diagnostics
             .AppendLine($"OBS: {runtime.Obs.State.Description}; "
                 + $"porta e senha {(runtime.ObsConfiguration.Manual is null ? "lidas do OBS" : "digitadas")}")
             .AppendLine()
+            .AppendLine($"Última falha: {runtime.Crashes.ReadLast() ?? "nenhuma"}")
+            .AppendLine()
             .AppendLine("Registro:");
         foreach (var line in runtime.RecentLogLines) text.AppendLine(line);
         // O caminho dos arquivos costuma ter o nome da pessoa, e este texto vai para um pedido de ajuda público.

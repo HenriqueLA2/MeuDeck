@@ -6,6 +6,7 @@ namespace MeuDeck.Core.Config;
 public static class PanelTheme
 {
     public const string Default = "black";
+
     /// <summary>O que a pessoa montou; ver <see cref="CustomTheme"/>.</summary>
     public const string Custom = "custom";
 

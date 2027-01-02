@@ -309,7 +309,30 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 @property --fade { syntax: "<length>"; inherits: false; initial-value: 0px; }
 
 /* O mesmo traço aceso dos aplicativos abertos diz qual página está na tela. */
-.tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+.tabs { display: flex; gap: 4px; }
+
+.tab-list {
+  --toward: to right;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  mask-image: linear-gradient(var(--toward), transparent, #000 var(--before), #000 calc(100% - var(--after)), transparent);
+  animation: more-tabs linear both;
+  animation-timeline: scroll(self inline);
+}
+
+@property --before { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --after { syntax: "<length>"; inherits: false; initial-value: 0px; }
+
+/* A borda se apaga do lado em que há mais abas. Se todas cabem, não há rolagem, e nada se apaga. */
+@keyframes more-tabs {
+  from { --before: 0px; --after: 40px; }
+  10%, 90% { --before: 40px; --after: 40px; }
+  to { --before: 40px; --after: 0px; }
+}
 
 .tab {
   position: relative;
@@ -502,10 +525,9 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
   position: absolute;
   z-index: 3;
   inset: auto 0 6px;
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: 1fr auto auto;
   align-items: center;
-  justify-content: flex-end;
   gap: 8px 4px;
   max-width: 460px;
   margin-inline: auto;
@@ -516,8 +538,13 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
   color: var(--raised-text);
 }
 .notice .command { color: var(--raised-muted, var(--muted)); }
-.notice p { flex: 1 1 200px; font-size: 14px; line-height: 1.35; }
+.notice p { font-size: 14px; line-height: 1.35; }
 .notice .button { padding: 12px 16px; }
+/* Em celular estreito, o texto ocupa a primeira linha, e os dois botões ficam juntos na de baixo. */
+@media (max-width: 404px) {
+  .notice p { grid-column: 1 / -1; padding-right: 12px; }
+  .notice .button { grid-column: 2; }
+}
 /* Um aviso passageiro ocupa o mesmo lugar e tem a vez. */
 .notice:has(+ .toast[data-visible]), .deck[data-editing] .notice { visibility: hidden; }
 
@@ -885,7 +912,8 @@ button.row:active strong { opacity: .6; }
   .lamp { order: -1; margin: 8px 0 auto; }
 
   /* Deitado, a altura é preciosa: as abas vão para o lado, junto dos botões. */
-  .tabs { flex-direction: column; width: 104px; overflow: hidden auto; }
+  .tabs { flex-direction: column; width: 104px; }
+  .tab-list { --toward: to bottom; flex: 0 1 auto; flex-direction: column; min-height: 0; overflow: hidden auto; animation-timeline: scroll(self block); }
   .tab { flex: 0 0 44px; gap: 5px; padding: 0 4px; }
 
   /* O texto só aparece quando há algo a dizer. */

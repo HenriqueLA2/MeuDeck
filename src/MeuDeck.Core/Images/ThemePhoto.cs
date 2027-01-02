@@ -1,3 +1,4 @@
+using MeuDeck.Core.Config;
 using Microsoft.Extensions.Logging;
 
 namespace MeuDeck.Core.Images;
@@ -9,7 +10,7 @@ namespace MeuDeck.Core.Images;
 public sealed class ThemePhoto(string folder, ILogger<ThemePhoto> logger)
 {
     /// <summary>Com folga para a pior foto possível, já reduzida pelo celular.</summary>
-    public const int MaxBytes = 2 * 1024 * 1024;
+    public const int MaxBytes = 3 * 1024 * 1024;
 
     private readonly string _path = Path.Combine(folder, "theme-photo");
     private volatile PanelImage? _kept;
@@ -29,8 +30,9 @@ public sealed class ThemePhoto(string folder, ILogger<ThemePhoto> logger)
     /// Recebe uma foto do celular. Ela fica só na memória até um tema a usar: se o celular sumir antes de pedir isso,
     /// nada sobra no disco.
     /// </summary>
-    /// <returns>Nulo se não é uma imagem.</returns>
-    public PanelImage? Receive(byte[] content) => PanelImage.TryCreate(content) is { } image ? _spare = image : null;
+    /// <returns>Nulo se não é uma imagem ou se é grande demais, como a de uma cópia mexida por fora.</returns>
+    public PanelImage? Receive(byte[] content) =>
+        content.Length <= MaxBytes && PanelImage.TryCreate(content) is { } image ? _spare = image : null;
 
     /// <summary>Guarda no disco a foto que o tema vai usar, no lugar da anterior.</summary>
     /// <returns>Falso se ela não está neste PC.</returns>
@@ -39,9 +41,7 @@ public sealed class ThemePhoto(string folder, ILogger<ThemePhoto> logger)
     {
         if (Find(id) is not { } image) return false;
         if (image == _kept) return true;
-        var temporary = _path + ".tmp";
-        File.WriteAllBytes(temporary, image.Content);
-        File.Move(temporary, _path, overwrite: true);
+        SafeFile.Write(_path, image.Content);
         (_kept, _spare) = (image, null);
         return true;
     }

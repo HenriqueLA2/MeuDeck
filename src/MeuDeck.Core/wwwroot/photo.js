@@ -1,7 +1,7 @@
 import { deepen, toHex } from './color.js';
 
-/** O bastante para a tela de um celular, em pé ou deitado. */
-const MAX_SIDE = 1920;
+/** O lado maior da tela de quase todo celular, para a foto não ficar borrada. */
+const MAX_SIDE = 2400;
 const MAX_BYTES = 900_000;
 const QUALITIES = [.82, .7, .55, .4];
 /** As folhas do painel usam o tom da foto como fundo, com texto claro. */

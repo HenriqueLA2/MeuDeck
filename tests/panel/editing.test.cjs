@@ -7,6 +7,11 @@ const { Finger, TEST_KEY, Pc, arrive, launch, lights, openPhone, pair, until } =
 const key = (name) => `.key[aria-label="${name}"]`;
 const editing = (name) => key(`Editar ${name}`);
 const tab = (name) => `.tab[data-page]:has-text("${name}")`;
+/** Um painel com várias páginas, com uma tecla em cada. */
+const pagesNamed = (names) => ({
+  version: 5,
+  pages: names.map((name, i) => ({ id: `p${i}`, name, buttons: [{ id: `k${i}`, name: `Tecla ${i}`, icon: 'signal', color: '#2f6bff', action: { type: 'test' } }] })),
+});
 
 describe('edição do painel no celular', { concurrency: false }, () => {
   let browser, pc, phone, page, finger;
@@ -420,5 +425,47 @@ describe('edição do painel no celular', { concurrency: false }, () => {
     await pc.command('obs-undo', 'obs-undone');
     await page.waitForSelector(`${key('Jogo')}[aria-pressed="true"]`);
     await settled('Anterior, Tocar, Próxima, Início, Jogo, Câmera, Testar conexão');
+  });
+});
+
+describe('muitas páginas em um celular estreito', () => {
+  it('o "+" e a aba atual ficam à vista, e a borda se apaga do lado em que há mais', async () => {
+    const [browser, pc] = await Promise.all([launch(), Pc.start({ panel: pagesNamed(['Principal', 'Live', 'Jogos', 'Trabalho', 'Música', 'Casa']) })]);
+    try {
+      const { page, errors } = await openPhone(browser, pc);
+      await page.setViewportSize({ width: 360, height: 640 });
+      await pair(page, pc);
+      const [see, close] = await Promise.all(['.notice .button', '.notice .command'].map((selector) => page.locator(selector).boundingBox()));
+      assert.ok(Math.abs(see.y + see.height / 2 - close.y - close.height / 2) < 2, 'os dois botões do convite ficam na mesma linha');
+      await page.tap('.notice [aria-label="Agora não"]');
+
+      const isInside = (selector) => page.$eval(selector, (element) => {
+        const { left, right, top, bottom } = element.getBoundingClientRect();
+        return left >= 0 && top >= 0 && right <= innerWidth && bottom <= innerHeight;
+      });
+      const edges = () => page.$eval('.tab-list', (list) => ['--before', '--after'].map((name) => parseFloat(getComputedStyle(list).getPropertyValue(name))));
+      await page.tap('[aria-label="Ajustes"]');
+      await page.tap('text=Editar o painel');
+      assert.ok(await isInside('[aria-label="Nova página"]'));
+      assert.deepEqual(await edges(), [0, 40]);
+
+      await page.$eval(tab('Casa'), (element) => element.scrollIntoView());
+      await until(async () => (await edges()).join() === '40,0', 'a borda da direita voltar');
+      await page.tap(tab('Casa'));
+      await arrive(page, 'Casa');
+      await page.setViewportSize({ width: 640, height: 360 });
+      await page.waitForTimeout(300);
+      assert.ok(await isInside('[aria-label="Nova página"]'), 'deitado também');
+
+      await page.setViewportSize({ width: 360, height: 640 });
+      await page.tap('.done');
+      await page.reload();
+      await lights(page, 'on');
+      assert.ok(await isInside('.tab[aria-current]'), 'ao abrir, a aba em que a pessoa estava aparece');
+      assert.deepEqual(errors, []);
+    } finally {
+      await browser.close();
+      await pc.exit();
+    }
   });
 });

@@ -31,7 +31,7 @@ export class ThemeEditor {
   /**
    * @param onChange Recebe o tema, como { color, shape, photo }.
    * @param sendPhoto Manda uma foto ao PC e devolve o identificador dela, ou nulo.
-   * @param onFail Recebe uma frase para a pessoa.
+   * @param onFail Recebe uma frase para a pessoa, ou um texto vazio quando ela tenta de novo.
    */
   constructor({ onChange, sendPhoto, onFail }) { this.#options = { onChange, sendPhoto, onFail }; }
 
@@ -79,6 +79,7 @@ export class ThemeEditor {
       this.#step = step;
       this.sync();
     };
+    this.#options.onFail('');
     tell('Preparando a foto');
     const prepared = await preparePhoto(file).catch(() => null);
     if (prepared) tell('Enviando ao PC');

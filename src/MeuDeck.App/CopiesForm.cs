@@ -61,7 +61,7 @@ internal sealed class CopiesForm : Form
         };
         layout.Controls.AddRange(
         [
-            CreateText("Antes de uma mudança, o MeuDeck guarda sozinho como o painel estava. Escolha uma cópia para voltar a ela."),
+            CreateText("Antes de uma mudança nas teclas, o MeuDeck guarda sozinho como o painel estava. Escolha uma cópia para voltar a ela."),
             _list, _result, buttons,
         ]);
         Controls.Add(layout);

@@ -49,6 +49,7 @@ export class Connection extends EventTarget {
   #lastSeq = 0;
   #lastHeard = 0;
   #retryTimer = null;
+  #openTimer = null;
   #pingTimer = null;
   #resumeTimer = null;
   #replies = new Map();
@@ -57,7 +58,8 @@ export class Connection extends EventTarget {
     super();
     addEventListener('online', () => this.#retryNow());
     addEventListener('offline', () => { if (this.#active) this.#fail(); });
-    addEventListener('pageshow', () => this.#resume());
+    // Na primeira vez, quem abre a conexão é start().
+    addEventListener('pageshow', ({ persisted }) => { if (persisted) this.#resume(); });
     navigator.connection?.addEventListener('change', () => this.#retryNow());
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') this.#resume();
@@ -126,7 +128,8 @@ export class Connection extends EventTarget {
 
   async #open() {
     clearTimeout(this.#retryTimer);
-    const attempt = ++this.#attempt;
+    this.#release(); // uma tentativa pela metade deixaria duas conexões, e a esquecida derrubaria o painel ao morrer
+    const attempt = this.#attempt;
     // Pergunta antes de abrir o WebSocket: quando ele é recusado, o navegador não diz se faltou
     // o PIN ou se o PC sumiu.
     const startedAt = performance.now();
@@ -153,15 +156,15 @@ export class Connection extends EventTarget {
     }
 
     const socket = this.#socket = new WebSocket(`wss://${location.host}/ws`);
-    const limit = setTimeout(() => this.#fail(), OPEN_LIMIT);
+    this.#openTimer = setTimeout(() => this.#fail(), OPEN_LIMIT);
     let isOpen = false;
     socket.onopen = () => {
       isOpen = true;
-      clearTimeout(limit);
+      clearTimeout(this.#openTimer);
     };
     socket.onmessage = ({ data }) => this.#receive(JSON.parse(data));
     socket.onclose = ({ code }) => {
-      clearTimeout(limit);
+      clearTimeout(this.#openTimer);
       // O PC acabou de responder, mas por uma conexão antiga: o Chrome recusou abrir outra.
       if (!isOpen) this.#refusals++;
       if (code === ACCESS_REVOKED) this.#open();
@@ -246,6 +249,7 @@ export class Connection extends EventTarget {
   /** Abandona o soquete sem esperar o navegador: em uma rede morta, o fechamento leva minutos. */
   #release() {
     this.#attempt++;
+    clearTimeout(this.#openTimer);
     clearInterval(this.#pingTimer);
     clearTimeout(this.#resumeTimer);
     if (this.#socket) {

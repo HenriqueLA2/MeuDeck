@@ -33,18 +33,15 @@ export class ThemeScreens {
 
   /** Muda na hora. Se o PC não guardar, volta ao que era e diz por quê. */
   async #change(id, settings = theme.custom) {
-    const before = [theme.current.id, theme.custom];
-    this.#wear(id, settings);
     const { color, shape, photo } = settings;
-    const result = await this.#connection.edit(id === CUSTOM ? { kind: 'setCustomTheme', color, shape, photo } : { kind: 'setTheme', theme: id });
+    this.#sheet.fail('');
+    const saving = theme.change(id, settings, () =>
+      this.#connection.edit(id === CUSTOM ? { kind: 'setCustomTheme', color, shape, photo } : { kind: 'setTheme', theme: id }));
+    this.#editor.sync();
+    const result = await saving;
+    this.#editor.sync();
     if (result.ok) return;
-    this.#wear(...before);
     if (id !== CUSTOM) this.showGallery();
     this.#sheet.fail(result.message);
-  }
-
-  #wear(id, settings) {
-    theme.set(id, settings);
-    this.#editor.sync();
   }
 }

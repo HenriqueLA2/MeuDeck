@@ -2,6 +2,21 @@
 
 O que está escrito aqui para cada versão aparece na página dela em [Releases](https://github.com/HenriqueLA2/MeuDeck/releases). Cada parágrafo fica em uma linha só, porque lá as quebras de linha aparecem.
 
+## 1.4.2
+
+Consertos.
+
+- **Entrar ao vivo:** o aviso "Toque de novo" some assim que a live começa, e o celular diz "Você está no ar". Antes, ele continuava na tela por alguns segundos, e obedecer a ele podia encerrar a live.
+- **Live ou gravação que não começou:** o celular diz isso, em vez de "ainda está conectando". Acontece, por exemplo, com o disco cheio.
+- **Celular removido:** o PIN muda junto. O antigo ficava no histórico do navegador de quem leu o QR code, e bastava tocar nele para voltar.
+- **Conexão mais firme:** às vezes o painel conectava duas vezes ao abrir, e podia piscar depois de uma queda do Wi-Fi.
+- **Celular estreito:** com muitas páginas, o **+** continua à vista, e a borda das abas se apaga do lado em que há mais.
+- **Cópias de segurança:** uma restauração que para no meio volta tudo ao que era. Uma cópia grande demais, feita por outra pessoa, é recusada.
+- **Pedir ajuda:** o diagnóstico leva também a última falha do programa.
+- **Leitor de tela:** diz quando uma tecla está ativa, inativa ou indisponível.
+
+**Para atualizar:** no ícone ao lado do relógio, clique em **Sair**, salve o `MeuDeck.exe` novo no lugar do antigo e abra. PIN, celulares e teclas continuam. **Para instalar** pela primeira vez, siga o [passo a passo](https://github.com/HenriqueLA2/MeuDeck#instalar).
+
 ## 1.4.1
 
 Agora dá para montar o próprio tema.
@@ -9,6 +24,7 @@ Agora dá para montar o próprio tema.
 - **Personalizado:** nos **Ajustes** do painel, em **Tema**, escolha uma cor ou uma foto do celular para o fundo, e teclas quadradas, arredondadas ou redondas. Muda na hora, em todos os celulares.
 - **Sempre dá para ler:** os textos se ajustam ao fundo escolhido, seja ele claro, escuro ou uma foto cheia de detalhes.
 - **A foto é só sua:** ela fica no seu PC e nos seus celulares. Antes de sair do celular, é reduzida e perde os dados da câmera, como o lugar em que foi tirada.
+- **Sem piscar:** tocar em vários temas seguidos não mostra mais o anterior por um instante.
 
 O seu tema continua guardado quando você usa um dos prontos, e vai nas **Cópias de segurança**, com a foto. Se você voltar para a 1.4.0, as teclas continuam, e o painel aparece no Preto.
 

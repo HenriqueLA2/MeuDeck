@@ -27,6 +27,10 @@ const MAX_SOFTNESS = 26;
 let chosen = storage.get('theme');
 let custom = storage.get('custom-theme') ?? FIRST_CUSTOM;
 let wantedPhoto = null;
+/** O que o PC disse por último que está valendo. */
+let confirmed = [chosen, custom];
+/** Quantas mudanças feitas aqui ele ainda não respondeu. */
+let pending = 0;
 
 /** O tema em uso. Cada celular guarda o último que o PC informou, para abrir já com ele. */
 export const theme = {
@@ -35,6 +39,26 @@ export const theme = {
 
   /** O tema montado, mesmo que não esteja em uso: { color, shape, photo }. */
   get custom() { return custom; },
+
+  /** O PC disse o que está valendo. Até responder a uma mudança feita aqui, ele pode estar falando de antes dela. */
+  receive(id, settings) {
+    confirmed = [id, settings];
+    if (!pending) this.set(id, settings);
+  },
+
+  /**
+   * Muda na hora, sem esperar o PC. Depois da última resposta dele, vale o que ele disse: a mudança ou, se não a
+   * aceitou, o que era antes.
+   * @param save Pede a mudança ao PC. Devolve { ok, message }.
+   */
+  async change(id, settings, save) {
+    this.set(id, settings);
+    pending++;
+    const result = await save();
+    pending--;
+    if (!pending) this.set(...confirmed);
+    return result;
+  },
 
   /** @param settings Como a pessoa montou o próprio. Nada, se ela ainda não montou. */
   set(id, settings) {

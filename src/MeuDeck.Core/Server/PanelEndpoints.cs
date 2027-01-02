@@ -104,7 +104,7 @@ internal sealed class PanelEndpoints(
 
     private IResult Unpair(HttpContext context)
     {
-        if (Authenticate(context) is { } device) devices.Revoke(device.Id);
+        if (Authenticate(context) is { } device) pairing.Remove(device.Id);
         context.Response.Cookies.Delete(CookieName, new CookieOptions { Secure = true, Path = "/" });
         return Results.NoContent();
     }

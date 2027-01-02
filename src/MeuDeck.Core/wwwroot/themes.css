@@ -84,13 +84,10 @@
   }
 }
 
-/* Uma foto pode ser de qualquer jeito: embaixo do texto e das vagas, ela escurece um pouco. */
+/* Uma foto pode ser de qualquer jeito: ela escurece um pouco e, no painel, mais ainda atrás das abas e da barra. */
 .stage[data-tone="photo"] {
-  --scenery:
-    linear-gradient(to top, rgb(0 0 0 / .76), rgb(0 0 0 / .66) 104px, transparent 210px),
-    linear-gradient(rgb(0 0 0 / .1), rgb(0 0 0 / .1)),
-    var(--photo, none) center / cover no-repeat,
-    var(--custom);
+  --dim: linear-gradient(rgb(0 0 0 / .1), rgb(0 0 0 / .1));
+  --scenery: var(--veil, var(--dim)), var(--dim), var(--photo, none) center / cover no-repeat, var(--custom);
   --shade: rgb(15 17 23 / .82);
   --text: #fff;
   --muted: #e9ebf0;
@@ -103,6 +100,13 @@
   .cap { --idle-ink: #c9cdd6; }
   .cap:is([aria-pressed="false"], [data-open="false"], [data-idle]) { text-shadow: 0 1px 3px rgb(0 0 0 / .8); }
 }
+
+/* O véu vai até onde há texto: só a barra ou, com mais de uma página, as abas também. */
+.deck[data-tone="photo"] {
+  --reach: calc(60px + env(safe-area-inset-bottom));
+  --veil: linear-gradient(var(--from, to top), rgb(0 0 0 / .76), rgb(0 0 0 / .66) var(--reach), transparent calc(var(--reach) + 100px));
+}
+.deck[data-tone="photo"]:has(.tabs:not([hidden])) { --reach: calc(108px + env(safe-area-inset-bottom)); }
 
 .stage[data-shape="square"] { --radius: 5%; --ring-radius: 7%; }
 .stage[data-shape="rounded"] { --radius: 24%; --ring-radius: 26%; }
@@ -600,13 +604,8 @@
       linear-gradient(#0b0908, #120c08);
   }
 
-  .deck[data-tone="photo"] {
-    --scenery:
-      linear-gradient(90deg, rgb(0 0 0 / .72), rgb(0 0 0 / .6) calc(178px + env(safe-area-inset-left)), transparent calc(270px + env(safe-area-inset-left))),
-      linear-gradient(rgb(0 0 0 / .1), rgb(0 0 0 / .1)),
-      var(--photo, none) center / cover no-repeat,
-      var(--custom);
-  }
+  .deck[data-tone="photo"] { --from: 90deg; --reach: calc(64px + env(safe-area-inset-left)); }
+  .deck[data-tone="photo"]:has(.tabs:not([hidden])) { --reach: calc(180px + env(safe-area-inset-left)); }
 
   .deck[data-theme="blocks"] {
     --scenery:

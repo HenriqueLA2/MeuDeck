@@ -6,7 +6,10 @@ import { Page } from './page.js';
 export class Pages {
   all = [];
   strip = h('div', { class: 'strip' });
-  tabs = h('nav', { class: 'tabs', 'aria-label': 'Páginas' });
+  /** As abas rolam quando não cabem; a de criar outra página fica sempre à vista, ao lado delas. */
+  #list = h('div', { class: 'tab-list' });
+  #add = h('button', { class: 'tab', type: 'button', 'aria-label': 'Nova página', onclick: () => this.#onAddPage() }, icon('plus'));
+  tabs = h('nav', { class: 'tabs', 'aria-label': 'Páginas' }, this.#list, this.#add);
   #names = new Map();
   #current = storage.get('page');
   #isEditing = false;
@@ -35,6 +38,7 @@ export class Pages {
     new ResizeObserver(() => {
       this.#width = this.strip.clientWidth;
       this.show(this.#current, { instantly: true });
+      this.#revealTab('instant');
     }).observe(this.strip);
   }
 
@@ -103,24 +107,26 @@ export class Pages {
   #setCurrent(id) {
     const changed = this.#current !== id;
     this.#current = id;
-    for (const tab of this.tabs.children) {
+    for (const tab of this.#list.children) {
       if (tab.dataset.page === id) tab.setAttribute('aria-current', 'page');
       else tab.removeAttribute('aria-current');
     }
     if (!changed) return;
     storage.set('page', id);
-    this.tabs.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+    this.#revealTab('smooth');
+  }
+
+  #revealTab(behavior) {
+    this.#list.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'center', behavior });
   }
 
   #drawTabs() {
     this.tabs.hidden = this.all.length < 2 && !this.#isEditing;
-    const tabs = this.all.map(({ id }) => h('button', { class: 'tab', type: 'button', 'data-page': id, onclick: () => this.#tap(id) },
-      h('span', {}, this.#names.get(id)), this.#isEditing && icon('pencil')));
-    if (this.#isEditing) {
-      tabs.push(h('button', { class: 'tab', type: 'button', 'aria-label': 'Nova página', onclick: () => this.#onAddPage() }, icon('plus')));
-    }
-    this.tabs.replaceChildren(...tabs);
+    this.#add.hidden = !this.#isEditing;
+    this.#list.replaceChildren(...this.all.map(({ id }) => h('button', { class: 'tab', type: 'button', 'data-page': id, onclick: () => this.#tap(id) },
+      h('span', {}, this.#names.get(id)), this.#isEditing && icon('pencil'))));
     this.#setCurrent(this.#current);
+    this.#revealTab('instant');
   }
 
   #tap(id) {

@@ -251,7 +251,9 @@ internal sealed class ConnectForm : Form
                 : lost.Contains(device.Id) ? new ListItem(device.Id, device.Name, "precisa ler o código", IsActive: false)
                 : new ListItem(device.Id, device.Name, "visto em " + FormatDate(device.LastSeenAt), IsActive: false))
             .ToList();
-        ShowList(_phones, items, "o celular", "Ele deixa de controlar este PC na hora. Para voltar, precisa ler o código ou digitar o PIN.", devices.Revoke);
+        ShowList(_phones, items, "o celular",
+            "Ele deixa de controlar este PC na hora, e o PIN muda. Para voltar, precisa ler o código novo ou digitar o PIN novo. Os outros celulares continuam.",
+            _controller.Runtime.Pairing.Remove);
         _title.Text = items.Count == 0 ? "Conecte seu celular" : "Conectar outro celular";
     }
 
@@ -350,7 +352,7 @@ internal sealed class ConnectForm : Form
         [
             "Deixe o celular no mesmo Wi-Fi do PC.",
             "Abra a câmera, aponte para o código e toque no link.",
-            "O Chrome avisa que a conexão não é particular. Toque em Avançado e depois no link para continuar.",
+            "O Chrome avisa que a conexão não é particular. Toque em Avançadas e depois no link para continuar.",
         ];
         for (var i = 0; i < steps.Length; i++) right.Controls.Add(CreateText($"{i + 1}. {steps[i]}", StepWidth));
         var pinTitle = CreateText("O código já leva o PIN. Se o celular pedir, é este:", StepWidth);

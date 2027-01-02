@@ -22,7 +22,7 @@ export class Help {
         h('p', {}, 'O PC respondeu, mas o Chrome não deixou o painel conectar. Ele esquece a sua confirmação depois de uma semana.'),
         h('ol', {},
           h('li', {}, 'Toque em Recarregar.'),
-          h('li', {}, 'Na tela de aviso, toque em Avançado e no link para continuar.', h('span', {}, 'O PIN não é pedido de novo.'))),
+          h('li', {}, 'Na tela de aviso, toque em Avançadas e no link para continuar.', h('span', {}, 'O PIN não é pedido de novo.'))),
         h('p', {}, 'Se o aviso não aparecer, veja se o MeuDeck está aberto no PC.')));
   }
 

@@ -95,5 +95,15 @@ public sealed class PairingService(
         Changed?.Invoke();
     }
 
+    /// <summary>
+    /// Tira o acesso de um celular e troca o PIN. Quem entrou pelo QR code tem o antigo no histórico do navegador, e
+    /// voltaria só de tocar nele.
+    /// </summary>
+    public void Remove(string deviceId)
+    {
+        devices.Revoke(deviceId);
+        RenewPin();
+    }
+
     private TimeSpan Remaining(DateTimeOffset now) => _lockedUntil > now ? _lockedUntil - now : TimeSpan.Zero;
 }

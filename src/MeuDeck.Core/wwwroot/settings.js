@@ -104,9 +104,10 @@ export class Settings {
         h('ol', {},
           h('li', {}, h('a', { class: 'button', href: '/certificate', download: 'MeuDeck.crt' }, 'Baixar o certificado'),
             h('span', {}, 'Se o Android disser que ele deve ser instalado pelas configurações, feche a mensagem.')),
-          h('li', {}, 'Abra as configurações do Android e procure por "certificado CA".',
+          h('li', {}, 'Abra as configurações do Android e procure por "certificado de CA".',
             h('span', {}, 'Costuma ficar em Segurança e privacidade, dentro de Criptografia e credenciais.')),
-          h('li', {}, 'Escolha "Certificado CA", confirme e selecione MeuDeck.crt na pasta Downloads.'),
+          h('li', {}, 'Escolha "Certificado de CA", toque em "Instalar assim mesmo" e selecione MeuDeck.crt na pasta Downloads.',
+            h('span', {}, 'O Android avisa que os seus dados não serão particulares. É o aviso de qualquer certificado, e este só vale na sua rede.')),
           h('li', {}, 'Feche o Chrome por completo e abra o painel de novo.')),
         h('p', {}, 'O Android passa a avisar que a rede pode ser monitorada. É a mensagem padrão para qualquer certificado instalado à mão.')));
   }

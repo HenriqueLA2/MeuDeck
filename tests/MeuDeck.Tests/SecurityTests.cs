@@ -129,11 +129,28 @@ public sealed class SecurityTests
         var old = pairing.Pin;
         for (var i = 0; i < 5; i++) pairing.TryPair(WrongPin(old), "x");
 
-        while (pairing.Pin == old) pairing.RenewPin();
+        pairing.RenewPin();
 
         Assert.Equal(TimeSpan.Zero, pairing.LockedFor);
         Assert.IsType<PairingResult.WrongPin>(pairing.TryPair(old, "x"));
         Assert.IsType<PairingResult.Paired>(pairing.TryPair(pairing.Pin, "x"));
+    }
+
+    /// <summary>O endereço do QR code, com o PIN, fica no histórico do navegador de quem o leu.</summary>
+    [Fact]
+    public async Task Celular_removido_nao_volta_com_o_pin_antigo_e_os_outros_continuam()
+    {
+        await using var test = new TestRuntime();
+        var (pairing, devices) = (test.Runtime.Pairing, test.Runtime.Devices);
+        var old = pairing.Pin;
+        var removed = Assert.IsType<PairingResult.Paired>(pairing.TryPair(old, "Visita"));
+        var other = Assert.IsType<PairingResult.Paired>(pairing.TryPair(old, "Da casa"));
+
+        pairing.Remove(removed.Device.Id);
+
+        Assert.IsType<PairingResult.WrongPin>(pairing.TryPair(old, "Visita"));
+        Assert.Null(devices.Authenticate(removed.Token));
+        Assert.Equal(other.Device.Id, devices.Authenticate(other.Token)?.Id);
     }
 
     [Fact]
