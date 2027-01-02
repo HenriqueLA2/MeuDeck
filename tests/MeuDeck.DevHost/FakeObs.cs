@@ -51,6 +51,9 @@ public sealed class FakeObs(string password = "segredo", bool reportsIds = true)
     /// <summary>O site de lives não responde: o OBS desiste e mostra um aviso na tela do PC.</summary>
     public bool StreamFails { get; set; }
 
+    /// <summary>O disco está cheio: o OBS aceita o pedido de começar, abre um aviso na tela do PC e não tenta nada.</summary>
+    public bool NeverStarts { get; set; }
+
     /// <summary>Imita uma versão que não atende a pedidos sobre som, live e gravação.</summary>
     public bool OnlyKnowsScenes { get; set; }
 
@@ -359,7 +362,7 @@ public sealed class FakeObs(string password = "segredo", bool reportsIds = true)
         var isStart = request.StartsWith("Start");
         if (isStart == output.IsActive) return (isStart ? 500 : 501, null);
         // Como no OBS de verdade: o pedido é aceito na hora, e o resultado vem depois, nos avisos.
-        _ = Task.Run(() => ChangeOutputAsync(kind, isStart));
+        if (!isStart || !NeverStarts) _ = Task.Run(() => ChangeOutputAsync(kind, isStart));
         return (100, null);
     }
 

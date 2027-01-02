@@ -21,6 +21,11 @@ public sealed record PanelCopy(
     private const long MaxBytes = 30 * 1024 * 1024;
     private const int MaxNameLength = 60;
 
+    // Bem acima de qualquer painel de verdade. Dezenas de milhares de teclas travariam o celular.
+    private const int MaxPages = 100;
+    private const int MaxButtons = 3000;
+    private const int MaxApps = 1000;
+
     public static PanelCopy Create(DateTimeOffset savedAt, DeckConfig panel, IReadOnlyList<CopiedApp> apps, byte[]? photo = null) =>
         new(CurrentVersion, savedAt, panel, apps, photo);
 
@@ -39,6 +44,8 @@ public sealed record PanelCopy(
             var copy = document.Deserialize<PanelCopy>(DeckJson.File) ?? throw NotACopy();
             // Um lugar vazio em uma lista ("null") passa pela leitura, e só aqui dá para perceber.
             if (copy.Panel.Pages.Any(page => page is null || page.Buttons.Any(button => button is null))) throw NotACopy();
+            if (copy.Panel.Pages.Count > MaxPages || copy.Panel.Pages.Sum(page => page.Buttons.Count) > MaxButtons || copy.Apps.Count > MaxApps)
+                throw new DataFileException("Esta cópia tem páginas, teclas ou aplicativos demais para um painel.", canRetry: false);
             // O identificador dá nome ao arquivo do ícone. Um inventado poderia apontar para fora da pasta.
             if (copy.Apps.Any(app => app is null || !Guid.TryParseExact(app.Id, "N", out _))) throw NotACopy();
             // Os nomes dos aplicativos entram na pergunta feita à pessoa: não podem trazer linhas inteiras de texto.
@@ -58,14 +65,8 @@ public sealed record PanelCopy(
         }
     }
 
-    /// <summary>Passa por um arquivo temporário: uma queda de energia no meio não deixa uma cópia pela metade.</summary>
     /// <exception cref="IOException">O disco não aceitou.</exception>
-    public void Write(string path)
-    {
-        var temporary = path + ".tmp";
-        File.WriteAllBytes(temporary, JsonSerializer.SerializeToUtf8Bytes(this, DeckJson.File));
-        File.Move(temporary, path, overwrite: true);
-    }
+    public void Write(string path) => SafeFile.Write(path, JsonSerializer.SerializeToUtf8Bytes(this, DeckJson.File));
 
     private static DataFileException NotACopy(Exception? inner = null) =>
         new("Este arquivo não é uma cópia do painel, ou está estragado.", canRetry: false, inner);

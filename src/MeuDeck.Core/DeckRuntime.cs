@@ -101,6 +101,7 @@ public sealed class DeckRuntime : IAsyncDisposable
             _log.Dispose();
             throw;
         }
+        Crashes = new CrashLog(folder);
         Photo = new ThemePhoto(folder, _loggers.CreateLogger<ThemePhoto>());
         Copies = new PanelCopies(Path.Combine(folder, "copies"), Config, Apps, Photo, options.Time, _loggers.CreateLogger<PanelCopies>());
         OpeningProblems =
@@ -229,6 +230,8 @@ public sealed class DeckRuntime : IAsyncDisposable
     public DeckServer Server { get; }
 
     public IReadOnlyList<string> RecentLogLines => _log.RecentLines;
+
+    public CrashLog Crashes { get; }
 
     public ILogger CreateLogger<T>() => _loggers.CreateLogger<T>();
 

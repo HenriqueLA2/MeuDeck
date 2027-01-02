@@ -35,7 +35,7 @@ Brazilian Portuguese.*
    o verdadeiro, veja [como conferir](#conferir-o-arquivo).
 3. Clique em **Permitir nesta rede**. O Windows pede uma confirmação, só desta vez.
 4. No celular, no mesmo Wi-Fi, aponte a câmera para o QR code e abra o link.
-5. O Chrome avisa que a conexão não é particular. Toque em **Avançado** e no link para continuar.
+5. O Chrome avisa que a conexão não é particular. Toque em **Avançadas** e no link para continuar.
 
 O painel abre já conectado, porque o QR code leva o PIN. Quem digita o endereço à mão precisa digitar o PIN
 também.
@@ -89,14 +89,16 @@ como o lugar em que foi tirada. Para tirá-la do painel, escolha uma cor.
 
 ## Cópias de segurança
 
-Antes de uma mudança, o MeuDeck guarda sozinho como o painel estava, no máximo uma vez a cada dez minutos. Para voltar
-atrás, clique em **Cópias de segurança**, na janela ou no menu do ícone, escolha a data e clique em **Restaurar**. O
-painel de agora também fica guardado, então dá para desistir.
+Antes de uma mudança nas teclas, nas páginas ou nos aplicativos, o MeuDeck guarda sozinho como o painel estava, no
+máximo uma vez a cada dez minutos. Trocar só o tema não gera cópia. Para voltar atrás, clique em **Cópias de
+segurança**, na janela ou no menu do ícone, escolha a data e clique em **Restaurar**. O painel de agora também fica
+guardado, então dá para desistir.
 
 Para levar o painel a outro PC, use **Salvar em um arquivo** e, no outro, **Abrir um arquivo**. Vão as páginas, as
 teclas e os aplicativos. PIN, celulares e redes ficam de fora: cada PC tem os seus. Antes de passar o arquivo a
 alguém, saiba que ele mostra em que pasta fica cada aplicativo, e algumas têm o nome da sua conta do Windows. Se você
-montou um tema com uma foto, ela também vai.
+montou um tema com uma foto, ela também vai. E uma foto que você tirou do painel continua nas cópias feitas antes disso,
+na pasta de dados.
 
 ## Spotify e YouTube
 
@@ -171,7 +173,8 @@ Quando sai uma versão nova, o MeuDeck avisa e mostra de onde baixar. Para saber
 por dia; se preferir, desmarque **Avisar quando sair versão nova** na janela. Para trocar o arquivo:
 
 1. No ícone ao lado do relógio, às vezes atrás da setinha **^**, clique com o botão direito e em **Sair**.
-2. Salve o `MeuDeck.exe` novo no lugar do antigo, com o mesmo nome, e abra.
+2. Salve o `MeuDeck.exe` novo no lugar do antigo, com o mesmo nome, e abra. O aviso "O Windows protegeu o computador"
+   pode voltar, porque o arquivo é outro.
 
 PIN, celulares, teclas e páginas continuam. O painel aberto no celular se atualiza sozinho.
 
@@ -194,8 +197,8 @@ testes.
 1. Na janela do MeuDeck, desmarque **Iniciar com o Windows**.
 2. No menu do ícone, ao lado do relógio, clique em **Abrir pasta de dados** e depois em **Sair**. Volte uma pasta e
    apague a `MeuDeck`. Apague também o `MeuDeck.exe`.
-3. Em **Segurança do Windows**, **Firewall e proteção de rede**, **Permitir um aplicativo pelo firewall**,
-   remova **MeuDeck (painel no celular)**.
+3. Em **Segurança do Windows**, **Firewall e proteção de rede**, **Permitir um aplicativo pelo firewall**, clique em
+   **Alterar configurações** e remova **MeuDeck (painel no celular)**.
 4. No celular, desinstale o MeuDeck como qualquer app, se você o pôs na tela inicial. Se instalou o certificado,
    remova-o nas configurações de segurança do Android, em **Credenciais confiáveis**, aba **Usuário**.
 
@@ -209,7 +212,7 @@ testes.
 | As teclas ficam apagadas no modo YouTube | Comece um vídeo no navegador. Antes disso, o Windows não sabe que ele existe. |
 | **Próxima** não troca o vídeo do YouTube | Ligue a reprodução automática do YouTube ou use uma lista: a tecla só leva o vídeo até o fim. |
 | As teclas de volume ficam apagadas | O programa precisa ter feito algum som. Toque algo e espere alguns segundos. |
-| A live não começa | O celular diz o que houve, e o aviso do OBS fica na tela do PC. Confira nele o site e a chave de transmissão. |
+| A live ou a gravação não começa | O celular diz o que houve, e o aviso do OBS fica na tela do PC. Confira o site e a chave de transmissão ou, na gravação, o espaço livre no disco. |
 | A tecla de silenciar um jogo ou uma janela fica apagada, ou não está na lista | O som ainda não está separado no OBS. [Veja como fazer](#silenciar-só-um-jogo-uma-janela-ou-um-navegador). |
 | As cenas do OBS não aparecem | Veja a parte **OBS Studio** na janela do MeuDeck: ela diz o que falta. |
 | Uma cena do OBS fica apagada | O OBS está fechado, ou a cena é de outra coleção de cenas. Se ela não existe mais em nenhuma, exclua a tecla pelo celular. |
@@ -235,8 +238,9 @@ testes.
 - **Só rede local.** O firewall e o próprio servidor recusam quem não está na mesma sub-rede.
 - **PIN com bloqueio.** Depois de cinco erros, a espera entre tentativas cresce até 15 minutos. O QR code leva
   o PIN em uma parte do link que o navegador não envia pela rede. O celular troca o PIN por uma chave própria,
-  que pode ser removida na janela do PC: ele deixa de ser obedecido na mesma hora. Quando um celular novo entra
-  ou alguém erra o PIN várias vezes, o PC avisa.
+  que pode ser removida na janela do PC: ele deixa de ser obedecido na mesma hora. O PIN muda junto, porque o
+  antigo fica no histórico do navegador de quem leu o código. Quando um celular novo entra ou alguém erra o PIN
+  várias vezes, o PC avisa.
 - **Só ações cadastradas.** O celular envia o identificador de um botão. O que ele executa está no PC,
   e não existe um tipo de ação para comandos livres.
 - **Editar não abre brechas.** Ao montar uma tecla, o celular escolhe em uma lista de ações oferecida pelo PC
@@ -294,8 +298,8 @@ testes, o `.exe` vai para Releases.
 O MeuDeck é distribuído sob a [licença MIT](LICENSE): você pode usar, modificar e distribuir, desde que mantenha o
 aviso de autoria.
 
-O painel usa a fonte [B612](https://b612-font.com) (licença OFL) e ícones [Lucide](https://lucide.dev)
-(licença ISC). O programa inclui o [QRCoder](https://github.com/Shane32/QRCoder) e o .NET (licença MIT), e partes do
+O painel usa a fonte [B612](https://b612-font.com) e, nos temas, Barlow Condensed, EB Garamond, Pixelify Sans e Rajdhani
+(todas com licença OFL), além dos ícones [Lucide](https://lucide.dev) (licença ISC). O programa inclui o [QRCoder](https://github.com/Shane32/QRCoder) e o .NET (licença MIT), e partes do
 SDK do Windows. Os textos completos estão em `src/MeuDeck.Core/wwwroot/licenses.txt` e no painel, em **Ajustes**.
 
 Este é um projeto independente. Stream Deck é marca da Elgato; Spotify, OBS, Windows e Android são marcas dos

@@ -86,6 +86,8 @@ describe('música, live e microfone no celular', { concurrency: false }, () => {
 
     await page.tap(key('Live'));
     await page.waitForSelector(`${key('Live')}[aria-pressed="true"]`);
+    // Obedecer a um "Toque de novo" atrasado encerraria a live que acabou de começar.
+    await page.waitForSelector('.toast[data-visible]:has-text("Você está no ar.")');
     await until(async () => /^0:0\d$/.test(await nameOf('Live')), 'o tempo aparecer na tecla');
     const [first, sign] = [await nameOf('Live'), await page.textContent('.sign[data-kind="live"]')];
     assert.equal(sign, first);
@@ -99,10 +101,12 @@ describe('música, live e microfone no celular', { concurrency: false }, () => {
     await page.tap(key('Microfone'));
     await page.waitForSelector(`${key('Live')}:not([data-armed])`, { timeout: 1500 }); // antes de o tempo dela acabar
     assert.equal(await nameOf('Live'), 'Live');
+    assert.equal(await page.isVisible('.toast[data-visible]'), false, 'o pedido de tocar de novo não vale mais');
 
     await page.tap(key('Live'));
     await page.waitForSelector(`${key('Live')}[data-armed]`);
     await page.waitForSelector(`${key('Live')}:not([data-armed])`, { timeout: 5000 });
+    assert.equal(await page.isVisible('.toast[data-visible]'), false);
     await page.tap(key('Live')); // volta a ser o primeiro toque
     await page.waitForSelector(`${key('Live')}[data-armed]`);
     assert.equal(await page.getAttribute(key('Live'), 'aria-pressed'), 'false');
@@ -127,13 +131,20 @@ describe('música, live e microfone no celular', { concurrency: false }, () => {
     await page.tap(key('Live'));
     await page.waitForSelector('.toast[data-visible][data-kind="error"]:has-text("O OBS não conseguiu começar a live.")');
     assert.equal(await page.getAttribute(key('Live'), 'aria-pressed'), 'false');
+
+    await pc.command('obs-full-disk', 'obs-full');
+    await page.tap(key('Gravar'));
+    await page.waitForSelector('.toast[data-visible][data-kind="error"]:has-text("O OBS ainda não começou a gravação.")');
   });
 
   it('diz que o microfone está mudo e que a live caiu, mesmo que tenha sido no PC', async () => {
     await openObs();
     assert.equal(await page.getAttribute(key('Microfone'), 'data-open'), 'true');
+    // O que a luz diz aos olhos, a descrição diz ao leitor de tela.
+    assert.equal(await page.getAttribute(key('Microfone'), 'aria-description'), 'ativo');
+    assert.equal(await page.getAttribute(key('Live'), 'aria-description'), null);
     await pc.command('obs-mute', 'obs-muted');
-    await page.waitForSelector(`${key('Microfone: Microfone (mudo)')}[data-open="false"] [data-icon="mic-off"]`);
+    await page.waitForSelector(`${key('Microfone: Microfone (mudo)')}[data-open="false"][aria-description="inativo"] [data-icon="mic-off"]`);
     await page.tap(key('Microfone'));
     await page.waitForSelector(`${key('Microfone')}[data-open="true"] [data-icon="mic"]`);
 

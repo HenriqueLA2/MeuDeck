@@ -68,7 +68,35 @@ public sealed class PanelCopies
     /// <exception cref="IOException">O disco não aceitou.</exception>
     public void Restore(PanelCopy copy)
     {
-        lock (_gate) Write(_config.Current);
+        var before = TakeCopy();
+        lock (_gate) Write(before.Panel);
+        try
+        {
+            PutInPlace(copy);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // As teclas de um painel com os aplicativos do outro não funcionariam.
+            UndoRestore(before);
+            throw;
+        }
+        _logger.LogInformation("Painel restaurado da cópia de {Data}.", copy.SavedAt);
+    }
+
+    private void UndoRestore(PanelCopy before)
+    {
+        try
+        {
+            PutInPlace(before);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogError(ex, "Uma restauração parou no meio, e não foi possível desfazê-la.");
+        }
+    }
+
+    private void PutInPlace(PanelCopy copy)
+    {
         _apps.Restore(copy.Apps);
         // Uma cópia de antes dos temas, ou de antes do Personalizado, não diz como ele era: o de agora continua.
         var theme = copy.Panel.CustomTheme;
@@ -80,7 +108,6 @@ public sealed class PanelCopies
         }
         _config.Update(current => copy.Panel with { Theme = copy.Panel.Theme ?? current.Theme, CustomTheme = theme ?? current.CustomTheme });
         if (theme is { Photo: null }) _photo.Forget();
-        _logger.LogInformation("Painel restaurado da cópia de {Data}.", copy.SavedAt);
     }
 
     /// <summary>Só acrescentar, como quando o OBS ganha uma cena, não perde nada.</summary>

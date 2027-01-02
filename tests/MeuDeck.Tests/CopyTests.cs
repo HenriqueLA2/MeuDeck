@@ -222,6 +222,60 @@ public sealed class CopyTests : IAsyncDisposable
         Assert.Single(_test.Runtime.Apps.All);
     }
 
+    /// <summary>As teclas de um painel com os aplicativos do outro não funcionariam.</summary>
+    [Fact]
+    public async Task Restauracao_que_para_no_meio_volta_tudo_ao_que_era()
+    {
+        var copy = Copies.TakeCopy();
+        _test.Runtime.Apps.Choose([Chat]);
+        var photo = _test.Runtime.Photo.Receive([0xFF, 0xD8, 0xFF, 1])!;
+        Edit(new SetCustomTheme("#102030", "round", photo.Id));
+        var before = _test.Runtime.Config.Current;
+        var app = _test.Runtime.Apps.All.Single();
+
+        // Os aplicativos são gravados, e o painel não: uma pasta ocupa o lugar do arquivo temporário dele.
+        var obstacle = Directory.CreateDirectory(Path.Combine(_test.Folder, "panel.json.tmp"));
+        var theme = new CustomTheme("#ffffff", "square");
+        Assert.ThrowsAny<Exception>(() => _test.Runtime.Restore(copy with { Panel = copy.Panel with { Theme = "custom", CustomTheme = theme } }));
+        obstacle.Delete();
+
+        AssertSamePanel(before, _test.Runtime.Config.Current);
+        Assert.Equal(app, Assert.Single(_test.Runtime.Apps.All));
+        Assert.NotNull(_test.Runtime.Apps.IconOf(app.Id));
+        await using var again = new TestRuntime(_test.Folder);
+        Assert.Equal(app, Assert.Single(again.Runtime.Apps.All));
+        Assert.NotNull(again.Runtime.Photo.Find(photo.Id));
+    }
+
+    /// <summary>Uma cópia feita por outra pessoa não pode travar o celular.</summary>
+    [Fact]
+    public void Copia_grande_demais_para_um_painel_e_recusada()
+    {
+        var button = DeckConfig.CreateDefault().Pages[0].Buttons[0];
+        PanelCopy With(int pages, int buttons) => PanelCopy.Create(DateTimeOffset.Now, DeckConfig.CreateDefault() with
+        {
+            Pages = [.. Enumerable.Range(0, pages).Select(page => new DeckPage($"p{page}", "Página",
+                [.. Enumerable.Range(0, buttons).Select(i => button with { Id = $"{page}-{i}" })]))],
+        }, []);
+        var file = Path.Combine(_test.Folder, "de alguém.meudeck");
+
+        With(20, 120).Write(file); // mais do que o editor deixa criar
+        Assert.Equal(20, PanelCopy.Read(file).Panel.Pages.Count);
+        foreach (var huge in new[] { With(1, 3001), With(101, 1) })
+        {
+            huge.Write(file);
+            Assert.Contains("demais", Assert.Throws<DataFileException>(() => PanelCopy.Read(file)).Message);
+        }
+    }
+
+    [Fact]
+    public void Gravacao_que_falha_nao_deixa_restos()
+    {
+        var target = Directory.CreateDirectory(Path.Combine(_test.Folder, "destino.meudeck")).FullName;
+        Assert.ThrowsAny<Exception>(() => Copies.TakeCopy().Write(target));
+        Assert.Empty(Directory.GetFiles(_test.Folder, "destino*"));
+    }
+
     [Fact]
     public void Em_outro_pc_cada_aplicativo_e_procurado_pelo_lugar_e_pelo_nome()
     {

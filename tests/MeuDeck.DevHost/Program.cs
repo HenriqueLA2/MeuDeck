@@ -48,7 +48,11 @@ while (Console.ReadLine() is { } command)
     {
         case "start": await StartAsync(); break;
         case "stop": await runtime.Server.StopAsync(); Print("stopped", ""); break;
-        case "revoke": foreach (var device in runtime.Devices.Devices) runtime.Devices.Revoke(device.Id); Print("revoked", ""); break;
+        case "revoke":
+            foreach (var device in runtime.Devices.Devices) runtime.Pairing.Remove(device.Id);
+            Print("pin", runtime.Pairing.Pin);
+            Print("revoked", "");
+            break;
         case "new-pin": runtime.Pairing.RenewPin(); Print("pin", runtime.Pairing.Pin); break;
         case "spotify-open": media.Start(MediaMode.Spotify); Print("spotify", "open"); break;
         case "spotify-close": media.CloseSpotify(); Print("spotify", "closed"); break;
@@ -65,6 +69,7 @@ while (Console.ReadLine() is { } command)
         case "obs-live": await fakeObs.StartOutputAsync("Stream"); Print("obs-live", ""); break;
         case "obs-drop": await fakeObs.DropStreamAsync(); Print("obs-dropped", ""); break;
         case "obs-fail": fakeObs.StreamFails = true; Print("obs-failing", ""); break;
+        case "obs-full-disk": fakeObs.NeverStarts = true; Print("obs-full", ""); break;
         case "apps-choose": runtime.Apps.Choose(DevApps.Choices); Print("apps", $"{runtime.Apps.All.Count}"); break;
         case "apps-clear": runtime.Apps.Choose([]); Print("apps", "0"); break;
         case "apps-close": apps.CloseAll(); Print("apps", "closed"); break;

@@ -172,6 +172,19 @@ public sealed class ServerTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Unauthorized, again.HttpStatusCode);
     }
 
+    /// <summary>A tela de desconectar promete que, para voltar, será preciso digitar o PIN.</summary>
+    [Fact]
+    public async Task Celular_que_se_desconecta_nao_volta_pelo_historico()
+    {
+        await PairAsync();
+        var old = _test.Runtime.Pairing.Pin;
+        using var phone = _test.CreateBrowser(_cookies);
+        (await phone.PostAsync("/api/unpair", null)).EnsureSuccessStatusCode();
+        Assert.Empty(_test.Runtime.Devices.Devices);
+        Assert.False((await SendPinAsync(phone, old)).IsSuccessStatusCode);
+        Assert.True((await SendPinAsync(phone)).IsSuccessStatusCode);
+    }
+
     /// <summary>Um aparelho modificado pode ignorar a despedida e segurar a conexão, mas não é mais obedecido.</summary>
     [Fact]
     public async Task Celular_removido_que_segura_a_conexao_nao_e_mais_obedecido()

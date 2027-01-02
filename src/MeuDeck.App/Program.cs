@@ -1,6 +1,7 @@
 using MeuDeck.App.Platform;
 using MeuDeck.Core;
 using MeuDeck.Core.Config;
+using MeuDeck.Core.Logging;
 
 namespace MeuDeck.App;
 
@@ -17,8 +18,9 @@ internal static class Program
         ApplicationConfiguration.Initialize();
         Application.SetColorMode(SystemColorMode.System);
         var dataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MeuDeck");
-        Application.ThreadException += (_, e) => ReportCrash(dataFolder, e.Exception);
-        AppDomain.CurrentDomain.UnhandledException += (_, e) => ReportCrash(dataFolder, (Exception)e.ExceptionObject);
+        var crashes = new CrashLog(dataFolder);
+        Application.ThreadException += (_, e) => ReportCrash(crashes, e.Exception);
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => ReportCrash(crashes, (Exception)e.ExceptionObject);
 
         var isStartup = args is [WindowsStartup.Argument];
         // Antes de fechar o MeuDeck que já está aberto: se este arquivo é antigo demais, é o outro que continua.
@@ -51,22 +53,13 @@ internal static class Program
         }
     }
 
-    private static void ReportCrash(string dataFolder, Exception exception)
+    private static void ReportCrash(CrashLog crashes, Exception exception)
     {
-        var file = Path.Combine(dataFolder, "logs", "falhas.txt");
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-            File.AppendAllText(file, $"{DateTime.Now:s} {exception}{Environment.NewLine}{Environment.NewLine}");
-        }
-        catch (IOException)
-        {
-            // Sem onde gravar, resta a mensagem na tela.
-        }
+        crashes.Add(exception);
         // Um erro que se repete vai todo para o arquivo, mas aparece na tela uma vez só.
         if (Interlocked.Exchange(ref _crashShown, 1) == 1) return;
         MessageBox.Show(
-            $"O MeuDeck encontrou um erro:\n\n{exception.Message}\n\nOs detalhes estão em:\n{file}",
+            $"O MeuDeck encontrou um erro:\n\n{exception.Message}\n\nOs detalhes estão em:\n{crashes.Path}",
             "MeuDeck", MessageBoxButtons.OK, MessageBoxIcon.Error);
     }
 }

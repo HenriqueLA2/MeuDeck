@@ -99,15 +99,29 @@ public sealed class ObsControlTests : IAsyncLifetime
         await UntilAsync(() => StateOf(key).Active == false);
     }
 
+    /// <summary>O OBS de verdade faz isto com menos de 50 MB livres: avisa só na tela do PC.</summary>
+    [Theory]
+    [InlineData("obs-recording", "ainda não começou a gravação")]
+    [InlineData("obs-stream", "ainda não começou a live")]
+    public async Task O_que_o_OBS_nem_tenta_comecar_e_dito_ao_celular(string offer, string message)
+    {
+        _obs.NeverStarts = true;
+        var key = Create(offer);
+        var result = await PressAsync(key, isConfirmed: true);
+        Assert.False(result.Ok);
+        Assert.Contains(message, result.Message);
+        Assert.Equal(new ButtonState { Active = false }, StateOf(key));
+    }
+
     /// <summary>Um site de lives lento passa do tempo que o celular espera. Isso não é uma falha.</summary>
     [Fact]
     public async Task Conexao_demorada_nao_vira_erro()
     {
-        _obs.ConnectTime = TimeSpan.FromSeconds(4.5);
+        _obs.ConnectTime = TimeSpan.FromSeconds(5.5);
         var key = Create("obs-stream");
         var result = await PressAsync(key, isConfirmed: true);
         Assert.True(result.Ok);
-        Assert.Contains("ainda está conectando", result.Message);
+        Assert.Contains("ainda está começando a live", result.Message);
         await UntilAsync(() => StateOf(key).Active == true);
     }
 

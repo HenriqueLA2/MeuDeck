@@ -197,6 +197,57 @@ describe('painel no celular', { concurrency: false }, () => {
     await page.waitForSelector('.key[data-result="ok"]');
   });
 
+  /** O navegador guarda o endereço do QR code, com o PIN. Tocar nele no histórico não pode bastar para voltar. */
+  it('quem foi removido não volta pelo endereço do QR code', async () => {
+    const link = `${pc.url}/#${pc.pin}`;
+    const other = await openPhone(browser, pc, { pin: pc.pin });
+    await lights(other.page, 'on');
+    await pc.command('revoke', 'revoked');
+    await other.page.waitForSelector('.pin');
+    await other.page.goto('about:blank');
+    await other.page.goto(link);
+    await other.page.waitForSelector('text=Este QR code é antigo. Digite o PIN que aparece agora no PC.');
+    assert.equal(await other.page.locator('.deck').count(), 0);
+    await other.context.close();
+  });
+
+  /** Com o Wi-Fi um pouco lento, uma tentativa começava antes de a anterior terminar, e as duas ficavam de pé. */
+  it('abre uma conexão só, mesmo com a rede mudando no meio da abertura', async () => {
+    await pair(page, pc);
+    const browserSide = await page.context().newCDPSession(page);
+    await browserSide.send('Network.enable');
+    await browserSide.send('Network.emulateNetworkConditions', { offline: false, latency: 30, downloadThroughput: -1, uploadThroughput: -1 });
+    const alive = new Set();
+    page.on('websocket', (socket) => {
+      alive.add(socket);
+      socket.on('close', () => alive.delete(socket));
+    });
+    await page.addInitScript(() => {
+      // Assim que a primeira conexão começa a abrir, o celular avisa que a rede mudou.
+      const Real = window.WebSocket;
+      window.WebSocket = class extends Real {
+        constructor(...options) {
+          super(...options);
+          window.WebSocket = Real;
+          setTimeout(() => dispatchEvent(new Event('online')));
+        }
+      };
+      window.blinks = 0;
+      addEventListener('DOMContentLoaded', () => new MutationObserver(() => {
+        if (document.querySelector('.deck')?.dataset.light === 'off') window.blinks++;
+      }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['data-light'] }));
+    });
+    let opened = 0;
+    page.on('websocket', () => { opened++; });
+    await page.reload();
+    await lights(page, 'on');
+    await page.evaluate(() => { window.blinks = 0; });
+    await page.waitForTimeout(5500); // o limite de uma tentativa de abrir
+    assert.equal(opened, 2, 'o teste precisa interromper a primeira');
+    assert.equal(alive.size, 1);
+    assert.equal(await page.evaluate(() => window.blinks), 0, 'uma tentativa abandonada derrubou a conexão');
+  });
+
   it('desconecta pelo próprio celular', async () => {
     await pair(page, pc);
     await page.tap('[aria-label="Ajustes"]');

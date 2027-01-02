@@ -148,9 +148,12 @@ public sealed class CustomThemeTests : IAsyncDisposable
     public void Copia_com_foto_estragada_vale_so_com_a_cor()
     {
         var panel = DeckConfig.CreateDefault() with { Theme = "custom", CustomTheme = new CustomTheme("#102030", "round", "0123456789abcdef") };
-        _test.Runtime.Restore(PanelCopy.Create(DateTimeOffset.Now, panel, [], "não é uma foto"u8.ToArray()));
-        Assert.Equal(new CustomTheme("#102030", "round"), Current.CustomTheme);
-        Assert.False(File.Exists(PhotoFile));
+        foreach (var photo in new[] { "não é uma foto"u8.ToArray(), [.. Photo(1), .. new byte[ThemePhoto.MaxBytes]] })
+        {
+            _test.Runtime.Restore(PanelCopy.Create(DateTimeOffset.Now, panel, [], photo));
+            Assert.Equal(new CustomTheme("#102030", "round"), Current.CustomTheme);
+            Assert.False(File.Exists(PhotoFile));
+        }
     }
 
     /// <summary>Ao ligar o PC, antivírus e indexadores leem tudo de uma vez.</summary>

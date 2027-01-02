@@ -265,14 +265,17 @@ export class Deck {
     key?.flash('ok');
   }
 
+  /** Um aviso passageiro. Devolve como tirá-lo antes da hora, se ele ainda for o que está na tela. */
   toast(text, { kind = 'info', action } = {}) {
     clearTimeout(this.#toastTimer);
-    const hide = () => this.#toast.removeAttribute('data-visible');
+    const content = h('span', {}, text);
+    const hide = () => { if (content.isConnected) this.#toast.removeAttribute('data-visible'); };
     const button = action && h('button', { type: 'button', onclick: () => { hide(); action.run(); } }, action.label);
-    this.#toast.replaceChildren(...[h('span', {}, text), button].filter(Boolean));
+    this.#toast.replaceChildren(...[content, button].filter(Boolean));
     this.#toast.dataset.kind = kind;
     this.#toast.setAttribute('data-visible', '');
     this.#toastTimer = setTimeout(hide, action ? UNDO_TIME : Math.max(TOAST_TIME, text.length * READING_TIME));
+    return hide;
   }
 
   /**
@@ -352,18 +355,20 @@ export class Deck {
     if (wait !== null && wait < CONFIRM_AFTER) return null;
     this.#disarm();
     const { ok, message, confirm } = await this.#options.press(key.button, wait !== null);
-    if (message) this.toast(message, { kind: ok || confirm ? 'info' : 'error' });
+    const hide = message && this.toast(message, { kind: ok || confirm ? 'info' : 'error' });
     if (!confirm) return ok ? 'ok' : 'error';
     this.#disarm(); // outra tecla pode ter pedido o mesmo enquanto o PC respondia
     key.isArmed = true;
-    this.#armed = { key, since: performance.now(), timer: setTimeout(() => this.#disarm(), CONFIRM_TIME) };
+    this.#armed = { key, hide, since: performance.now(), timer: setTimeout(() => this.#disarm(), CONFIRM_TIME) };
     return null;
   }
 
+  /** O pedido de "Toque de novo" vale só enquanto a tecla espera: depois, obedecer a ele faria o contrário. */
   #disarm() {
     if (!this.#armed) return;
     clearTimeout(this.#armed.timer);
     this.#armed.key.isArmed = false;
+    this.#armed.hide();
     this.#armed = null;
   }
 }

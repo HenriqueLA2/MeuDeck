@@ -56,6 +56,11 @@ function Read-Data($name) {
     }
 }
 
+function Read-Pin {
+    $saved = Read-Data 'security.json' | ConvertFrom-Json
+    [Text.Encoding]::ASCII.GetString([Security.Cryptography.ProtectedData]::Unprotect(
+        [Convert]::FromBase64String($saved.protectedPin), $null, 'CurrentUser'))
+}
 function Read-Log { Get-ChildItem "$data/logs/meudeck-*.log" -ErrorAction Ignore | Get-Content -Raw }
 
 # De onde o servidor aceita conexões: 127.0.0.1 é só este PC; 0.0.0.0 é a rede.
@@ -241,9 +246,7 @@ try {
     Wait-Until { (Read-Log) -match 'OBS conectado, com 4 cenas' } 'o app conectar ao OBS' 60
     Assert $true 'o app encontra o OBS e lê a senha na configuração dele'
 
-    $saved = Read-Data 'security.json' | ConvertFrom-Json
-    $pin = [Text.Encoding]::ASCII.GetString([Security.Cryptography.ProtectedData]::Unprotect(
-        [Convert]::FromBase64String($saved.protectedPin), $null, 'CurrentUser'))
+    $pin = Read-Pin
     Assert ($pin -match '^\d{6}$') 'o PIN está criptografado com a conta do Windows'
 
     $address = (Get-NetIPAddress -InterfaceIndex $connection.InterfaceIndex -AddressFamily IPv4 | Select-Object -First 1).IPAddress
@@ -459,6 +462,10 @@ try {
     Assert (-not (Test-Path "$env:TEMP/.net/MeuDeck")) 'o programa roda sem extrair nada para a pasta temporária'
 
     # ---------- retirada da permissão ----------
+    Invoke-InWindow 'Remover Celular do teste'
+    Confirm-Question 'Remover'
+    Wait-Until { (Read-Pin) -ne $pin } 'o PIN mudar'
+    Assert ((Read-Data 'security.json') -notmatch 'Celular do teste') 'remover um celular também troca o PIN, que ficou no histórico dele'
     Invoke-InWindow "Remover $($connection.Name)"
     Confirm-Question 'Remover'
     Wait-Reach '127.0.0.1' 'o servidor fechar para a rede'

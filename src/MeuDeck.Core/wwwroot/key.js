@@ -47,6 +47,7 @@ export class Key {
     // Só existe no que se liga: um aplicativo, um modo, um microfone.
     if (live.open == null) delete this.element.dataset.open;
     else this.element.dataset.open = live.open;
+    this.#describe(live);
     this.#setIcon(live.icon ?? this.button.icon, live.iconImage);
     this.#setImage(live.image ?? null);
   }
@@ -83,6 +84,13 @@ export class Key {
     delete this.element.dataset.result;
     void this.element.offsetWidth; // sem isto, a animação não recomeça em toques seguidos
     this.element.dataset.result = result;
+  }
+
+  /** O que só a luz da tecla diz, para quem usa um leitor de tela. O que está no ar já é dito pelo "aria-pressed". */
+  #describe({ available, open }) {
+    const state = available === false ? 'indisponível' : open == null ? null : open ? 'ativo' : 'inativo';
+    if (state) this.element.setAttribute('aria-description', state);
+    else this.element.removeAttribute('aria-description');
   }
 
   #showName() {

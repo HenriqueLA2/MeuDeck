@@ -10,8 +10,14 @@ public sealed class ObsControlActionHandler(ObsStudio obs, ILogger<ObsControlAct
     private const string MicrophoneIcon = "mic";
     private const string SoundIcon = "volume";
 
-    /// <summary>Quanto esperar para saber se começou. Conectar a um site de lives pode levar mais que isto.</summary>
-    private static readonly TimeSpan StartPatience = TimeSpan.FromSeconds(3.5);
+    /// <summary>Uma gravação dá sinal na hora, ou não dá. Já uma live pode ter o que preparar antes, na internet.</summary>
+    private static readonly TimeSpan RecordingSignPatience = TimeSpan.FromSeconds(2.5);
+
+    /// <summary>
+    /// Quanto esperar, ao todo, para saber se começou: um pouco menos que o limite de uma ação. Conectar a um site de
+    /// lives pode levar mais que isto.
+    /// </summary>
+    private static readonly TimeSpan StartPatience = TimeSpan.FromSeconds(4.5);
 
     /// <summary>Branca como uma placa de "no ar". Vermelha, ela se perderia entre as do modo YouTube.</summary>
     private static readonly ActionOffer Stream =
@@ -96,23 +102,28 @@ public sealed class ObsControlActionHandler(ObsStudio obs, ILogger<ObsControlAct
     /// <summary>O OBS aceita o pedido na hora e só depois descobre se consegue. Espera para dizer à pessoa como ficou.</summary>
     private async Task<ActionResult> StartAsync(ObsOutputKind output, string name, CancellationToken cancellation)
     {
+        var sign = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var outcome = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var wasStarting = false;
         void Watch()
         {
             var phase = Obs.State.OutputOf(output).Phase;
-            wasStarting |= phase == ObsOutputPhase.Starting;
-            if (phase == ObsOutputPhase.Running) outcome.TrySetResult(true);
-            else if (phase == ObsOutputPhase.Stopped && wasStarting) outcome.TrySetResult(false);
+            if (phase == ObsOutputPhase.Starting) sign.TrySetResult();
+            else if (phase == ObsOutputPhase.Running) outcome.TrySetResult(true);
+            else if (phase == ObsOutputPhase.Stopped && sign.Task.IsCompleted) outcome.TrySetResult(false);
         }
 
         Obs.StateChanged += Watch;
         try
         {
             await Obs.SetOutputAsync(output, isOn: true, cancellation);
-            if (await Task.WhenAny(outcome.Task, Task.Delay(StartPatience, cancellation)) != outcome.Task)
-                return new ActionResult(true, "O OBS ainda está conectando. Se demorar, veja a tela dele no PC.");
-            return await outcome.Task ? new ActionResult(true) : Refuse($"O OBS não conseguiu começar {name}. Veja o aviso dele no PC.");
+            var limit = Task.Delay(StartPatience, cancellation);
+            await Task.WhenAny(sign.Task, outcome.Task, output == ObsOutputKind.Recording ? Task.Delay(RecordingSignPatience, cancellation) : limit);
+            // Com o disco cheio, por exemplo, ele abre um aviso no PC e nem chega a tentar.
+            if (!sign.Task.IsCompleted && !outcome.Task.IsCompleted) return Refuse($"O OBS ainda não começou {name}. Veja a tela dele no PC.");
+            if (await Task.WhenAny(outcome.Task, limit) != outcome.Task)
+                return new ActionResult(true, $"O OBS ainda está começando {name}. Se demorar, veja a tela dele no PC.");
+            if (!await outcome.Task) return Refuse($"O OBS não conseguiu começar {name}. Veja o aviso dele no PC.");
+            return new ActionResult(true, output == ObsOutputKind.Stream ? "Você está no ar." : null);
         }
         finally
         {

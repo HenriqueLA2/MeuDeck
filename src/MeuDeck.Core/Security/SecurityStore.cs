@@ -107,7 +107,8 @@ public sealed class SecurityStore : IDisposable
     {
         lock (_gate)
         {
-            Pin = CreatePin();
+            var old = Pin;
+            while (Pin == old) Pin = CreatePin();
             Update(state => state with { ProtectedPin = Protect(Pin) });
             return Pin;
         }

@@ -182,7 +182,7 @@ async function openPhone(browser, pc, { trusted = false, pin } = {}) {
   return { context, page, errors };
 }
 
-/** O aviso do Chrome para um certificado que ele não conhece: Avançado e o link para continuar. */
+/** O aviso do Chrome para um certificado que ele não conhece: Avançadas e o link para continuar. */
 async function acceptWarning(page) {
   await page.click('#details-button');
   await page.click('#proceed-link');
